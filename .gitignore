@@ -7,4 +7,5 @@ android/local.properties
 android/captures/
 android/.idea/
 *.apk
+!releases/folio-debug.apk
 .DS_Store

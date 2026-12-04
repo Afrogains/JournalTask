@@ -1,42 +1,64 @@
 'use strict';
 
-// Folio — Personal and Work notes, grouped by calendar quarter.
-
-const STORAGE_KEY = 'folio_dual_notes_v1';
+const STORAGE_KEY = 'folio_notes_v2';
 const THEME_KEY = 'folio_theme_v1';
 
-const appState = {
+const state = {
   notes: [],
   activeSection: 'personal',
   activeNoteId: null,
-  searchQuery: ''
+  searchQuery: '',
+  searchScope: 'all',
+  cleanDesk: false,
+  pinHash: null,
+  workspaceLocks: { personal: false, work: false }
 };
 
-let scannerSourceImage = null;
-let currentScanFilter = 'bw';
-let activeWebcamStream = null;
-let confirmCallback = null;
+const session = {
+  workspaces: { personal: false, work: false },
+  notes: new Set()
+};
+
+let pinFlow = null;
+let pinBusy = false;
+let confirmAction = null;
 let toastTimer = null;
+let saveTimer = null;
+let scanImage = null;
+let scanFilter = 'bw';
+let cameraStream = null;
+let ocrToken = 0;
 let booted = false;
 
+const $ = (id) => document.getElementById(id);
+
 function uid(prefix) {
-  return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 }
 
-function escapeHTML(str) {
-  return String(str || '')
+function escapeHTML(value) {
+  return String(value || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
 
-function escapeXML(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function escapeXML(value) {
+  return escapeHTML(value);
+}
+
+function todayISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function quarterInfo(dateStr) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || '');
+  const year = match ? Number(match[1]) : new Date().getFullYear();
+  const month = match ? Number(match[2]) : 1;
+  const quarter = Math.min(4, Math.max(1, Math.ceil(month / 3)));
+  return { label: 'Q' + quarter + ' ' + year, year, quarter, sortKey: year * 10 + quarter };
 }
 
 function safeImageUrl(url) {
@@ -47,327 +69,31 @@ function safeFileUrl(url) {
   return typeof url === 'string' && /^data:(application|text|image)\//.test(url) ? url : '';
 }
 
-function createSampleGraphicURI(type, label, sublabel) {
-  const safeLabel = escapeXML(label);
-  const safeSub = escapeXML(sublabel);
-  const svg = type === 'scan'
-    ? `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="420" viewBox="0 0 600 420">
-        <rect width="600" height="420" fill="#FAF9F6"/>
-        <rect x="24" y="24" width="552" height="372" fill="none" stroke="#171614" stroke-width="2"/>
-        <text x="48" y="68" font-family="monospace" font-size="20" font-weight="bold" fill="#171614">${safeLabel}</text>
-        <text x="48" y="94" font-family="monospace" font-size="13" fill="#5C584F">${safeSub}</text>
-        <line x1="48" y1="112" x2="552" y2="112" stroke="#171614" stroke-width="1.5"/>
-        <rect x="48" y="132" width="320" height="10" fill="#262420"/>
-        <rect x="48" y="156" width="460" height="8" fill="#5C584F"/>
-        <rect x="48" y="176" width="410" height="8" fill="#5C584F"/>
-        <rect x="48" y="212" width="240" height="10" fill="#262420"/>
-        <rect x="48" y="236" width="480" height="8" fill="#5C584F"/>
-        <rect x="48" y="256" width="390" height="8" fill="#5C584F"/>
-        <line x1="48" y1="310" x2="552" y2="310" stroke="#171614" stroke-dasharray="6,4" stroke-width="1"/>
-        <text x="48" y="345" font-family="monospace" font-size="14" font-weight="bold" fill="#171614">VERIFIED SCAN • HIGH CONTRAST</text>
-      </svg>`
-    : `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
-        <defs>
-          <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#E2DFD7"/>
-            <stop offset="100%" stop-color="#A6A195"/>
-          </linearGradient>
-        </defs>
-        <rect width="600" height="400" fill="url(#g1)"/>
-        <circle cx="460" cy="110" r="46" fill="#FAF9F6" opacity="0.8"/>
-        <polygon points="0,400 190,190 360,340 460,240 600,400" fill="#5C584F" opacity="0.65"/>
-        <polygon points="120,400 320,210 540,400" fill="#3E3B35" opacity="0.8"/>
-        <text x="32" y="52" font-family="sans-serif" font-size="18" font-weight="600" fill="#262420">${safeLabel}</text>
-        <text x="32" y="76" font-family="sans-serif" font-size="13" fill="#3E3B35">${safeSub}</text>
-      </svg>`;
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return Math.round(n / 1024) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
 }
 
-function getDefaultSampleNotes() {
-  return [
-    {
-      id: 'note-p-1',
-      section: 'personal',
-      title: 'December Trip & Abuja Weekend Packing List',
-      body: 'Confirmed flights for the mid-December break. Need to pack light neutral layers, camera charger, and print out the hotel reservation.\n\nEssentials:\n• Passport & ID card\n• Kindle + noise-canceling headphones\n• Prescription sunglasses\n• Portable power bank',
-      date: '2026-12-03',
-      updatedAt: '2026-12-03T16:40:00Z',
-      attachments: [
-        {
-          id: 'att-1',
-          type: 'scan',
-          name: 'Flight_Itinerary_Scan.png',
-          size: '412 KB',
-          dataUrl: createSampleGraphicURI('scan', 'BOARDING & ITINERARY RECEIPT', 'REF: ABV-8842 • DEC 2026')
-        }
-      ]
-    },
-    {
-      id: 'note-p-2',
-      section: 'personal',
-      title: 'Living Room Minimalist Shelving & Lighting Ideas',
-      body: 'Looking at warm oak floating shelves paired with soft alabaster linen lampshades. Keep the color palette grounded in stone and muted charcoal tones.',
-      date: '2026-10-18',
-      updatedAt: '2026-10-18T11:15:00Z',
-      attachments: [
-        {
-          id: 'att-2',
-          type: 'image',
-          name: 'Palette_Moodboard.png',
-          size: '680 KB',
-          dataUrl: createSampleGraphicURI('image', 'Warm Stone & Slate Palette', 'Interior Reference • Oct 2026')
-        }
-      ]
-    },
-    {
-      id: 'note-p-3',
-      section: 'personal',
-      title: 'Q3 Reading Reflections & Book Notes',
-      body: 'Finished "The Creative Act" and started "Thinking in Systems". Key takeaway: establish calm daily rhythms rather than relying on sporadic bursts of motivation.',
-      date: '2026-08-22',
-      updatedAt: '2026-08-22T19:05:00Z',
-      attachments: []
-    },
-    {
-      id: 'note-p-4',
-      section: 'personal',
-      title: 'Annual Health Checkup & Lab Summary',
-      body: 'All routine markers look great. Next follow-up scheduled in 12 months. Keep up morning walks and hydration targets.',
-      date: '2026-02-14',
-      updatedAt: '2026-02-14T09:30:00Z',
-      attachments: []
-    },
-    {
-      id: 'note-w-1',
-      section: 'work',
-      title: 'Q4 Product Roadmap & Year-End Release Review',
-      body: 'Final sprint freeze is set for December 15. Cross-functional sync with design and engineering confirmed that global search latency is down by 42%.\n\nAction Items:\n1. Finalize release notes with product marketing\n2. Sign off on enterprise security audit\n3. Prepare Q1 2027 OKR draft deck',
-      date: '2026-12-04',
-      updatedAt: '2026-12-04T10:15:00Z',
-      attachments: [
-        {
-          id: 'att-w-1',
-          type: 'doc',
-          name: 'Q4_Architecture_Signoff.pdf',
-          size: '1.4 MB',
-          dataUrl: ''
-        }
-      ]
-    },
-    {
-      id: 'note-w-2',
-      section: 'work',
-      title: 'Vendor Contract & Signed NDA (Acme Cloud)',
-      body: 'Scanned the countersigned mutual NDA and annual SLA agreement. Finance has approved the Q4 invoice allocation.',
-      date: '2026-11-09',
-      updatedAt: '2026-11-09T14:20:00Z',
-      attachments: [
-        {
-          id: 'att-w-2',
-          type: 'scan',
-          name: 'Signed_NDA_Page1.png',
-          size: '530 KB',
-          dataUrl: createSampleGraphicURI('scan', 'MUTUAL NON-DISCLOSURE AGREEMENT', 'EXECUTED COPY • NOV 2026')
-        }
-      ]
-    },
-    {
-      id: 'note-w-3',
-      section: 'work',
-      title: 'Q3 User Research Synthesis — Enterprise Workflows',
-      body: 'Interviewed 18 power users across operations and strategy teams. Top request: strict separation between personal scratchpads and formal work deliverables while keeping unified search.',
-      date: '2026-09-12',
-      updatedAt: '2026-09-12T15:50:00Z',
-      attachments: []
-    }
-  ];
+function formatWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-function getTodayISO() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return y + '-' + m + '-' + d;
+function formatDay(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  if (Number.isNaN(d.getTime())) return dateStr || '';
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-function getQuarterInfo(dateStr) {
-  const parts = String(dateStr || '').split('-');
-  let year = parseInt(parts[0], 10);
-  let month = parseInt(parts[1], 10);
-  if (!year || !month || month < 1 || month > 12) {
-    const today = getTodayISO().split('-');
-    year = parseInt(today[0], 10);
-    month = parseInt(today[1], 10);
-  }
-  const quarter = Math.ceil(month / 3);
-  return {
-    label: 'Q' + quarter + ' ' + year,
-    year: year,
-    quarter: quarter,
-    sortKey: year * 10 + quarter
-  };
-}
-
-function formatDisplayDate(dateStr) {
-  if (!dateStr) return '';
-  const parts = dateStr.split('-').map(Number);
-  const y = parts[0];
-  const m = parts[1];
-  const d = parts[2];
-  if (!y || !m || !d) return '';
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  });
-}
-
-function formatShortDate(dateStr) {
-  if (!dateStr) return '';
-  const parts = dateStr.split('-').map(Number);
-  const y = parts[0];
-  const m = parts[1];
-  const d = parts[2];
-  if (!y || !m || !d) return '';
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric'
-  });
-}
-
-function byDateDesc(a, b) {
-  return String(b.date || '').localeCompare(String(a.date || ''));
-}
-
-function dateSearchText(dateStr) {
-  if (!dateStr) return '';
-  const parts = String(dateStr).split('-').map(Number);
-  const year = parts[0];
-  const month = parts[1];
-  const day = parts[2];
-  if (!year || !month || !day) return String(dateStr);
-  const dateObj = new Date(year, month - 1, day);
-  return [
-    dateStr,
-    dateObj.toLocaleDateString('en-US', { month: 'long' }),
-    dateObj.toLocaleDateString('en-US', { month: 'short' }),
-    String(day),
-    String(year)
-  ].join(' ');
-}
-
-function sectionName(section) {
-  return section === 'work' ? 'Work' : 'Personal';
-}
-
-function activeNote() {
-  return appState.notes.find(function (note) { return note.id === appState.activeNoteId; }) || null;
-}
-
-function sanitizeAttachment(att) {
-  if (!att || typeof att !== 'object') return null;
-  const type = att.type === 'scan' || att.type === 'image' || att.type === 'doc' ? att.type : 'doc';
-  return {
-    id: String(att.id || uid('att')),
-    type: type,
-    name: typeof att.name === 'string' && att.name.trim() ? att.name : 'Attachment',
-    size: typeof att.size === 'string' ? att.size : '',
-    dataUrl: typeof att.dataUrl === 'string' ? att.dataUrl : ''
-  };
-}
-
-function sanitizeNote(note) {
-  if (!note || typeof note !== 'object') return null;
-  const section = note.section === 'work' ? 'work' : 'personal';
-  const attachments = Array.isArray(note.attachments)
-    ? note.attachments.map(sanitizeAttachment).filter(Boolean)
-    : [];
-  return {
-    id: String(note.id || uid('note')),
-    section: section,
-    title: typeof note.title === 'string' ? note.title : '',
-    body: typeof note.body === 'string' ? note.body : '',
-    date: typeof note.date === 'string' && note.date ? note.date : getTodayISO(),
-    updatedAt: typeof note.updatedAt === 'string' ? note.updatedAt : new Date().toISOString(),
-    attachments: attachments
-  };
-}
-
-function loadState() {
-  let stored = null;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) stored = JSON.parse(raw);
-  } catch (err) {
-    console.error('Failed to load state:', err);
-    stored = null;
-  }
-
-  if (stored && Array.isArray(stored.notes)) {
-    appState.notes = stored.notes.map(sanitizeNote).filter(Boolean);
-    appState.activeSection = stored.activeSection === 'work' ? 'work' : 'personal';
-    appState.activeNoteId = stored.activeNoteId ? String(stored.activeNoteId) : null;
-  } else {
-    appState.notes = getDefaultSampleNotes();
-    appState.activeSection = 'personal';
-    appState.activeNoteId = null;
-  }
-
-  const known = appState.notes.some(function (note) { return note.id === appState.activeNoteId; });
-  if (!known) {
-    const sectionNotes = appState.notes.filter(function (note) {
-      return note.section === appState.activeSection;
-    }).sort(byDateDesc);
-    appState.activeNoteId = sectionNotes.length
-      ? sectionNotes[0].id
-      : (appState.notes[0] ? appState.notes[0].id : null);
-    if (appState.activeNoteId) {
-      const selected = appState.notes.find(function (note) { return note.id === appState.activeNoteId; });
-      if (selected) appState.activeSection = selected.section;
-    }
-  }
-}
-
-function saveState() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      notes: appState.notes,
-      activeSection: appState.activeSection,
-      activeNoteId: appState.activeNoteId
-    }));
-  } catch (err) {
-    showToast('Storage quota warning: consider smaller attachments.');
-  }
-}
-
-function initTheme() {
-  try {
-    const saved = localStorage.getItem(THEME_KEY);
-    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    if (saved === 'dark' || (!saved && prefersDark)) document.documentElement.classList.add('dark');
-    else document.documentElement.classList.remove('dark');
-  } catch (err) {
-    document.documentElement.classList.remove('dark');
-  }
-}
-
-function toggleTheme() {
-  const isDark = document.documentElement.classList.toggle('dark');
-  try {
-    localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
-  } catch (err) {
-    /* Theme still changes for this visit when storage is blocked. */
-  }
-  refreshIcons();
-}
-
-function initSearchShortcutHint() {
-  const hint = document.getElementById('search-shortcut-hint');
-  if (!hint) return;
-  const apple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') || /Mac OS/.test(navigator.userAgent || '');
-  hint.textContent = apple ? '⌘K' : 'Ctrl K';
+function toast(message) {
+  const el = $('toast');
+  el.textContent = message;
+  el.dataset.open = 'true';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.dataset.open = 'false'; }, 2600);
 }
 
 function refreshIcons(root) {
@@ -381,918 +107,1488 @@ function refreshIcons(root) {
   }
 }
 
-function setOpen(id, open) {
-  const el = typeof id === 'string' ? document.getElementById(id) : id;
-  if (!el) return;
-  if (open) {
-    el.setAttribute('data-open', 'true');
-    el.removeAttribute('aria-hidden');
-  } else {
-    el.removeAttribute('data-open');
-    el.setAttribute('aria-hidden', 'true');
-  }
+function createSampleGraphicURI(kind, label, sublabel) {
+  const safeLabel = escapeXML(label);
+  const safeSub = escapeXML(sublabel);
+  const svg = kind === 'scan'
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="460" viewBox="0 0 640 460">
+        <rect width="640" height="460" fill="#FAF9F6"/>
+        <rect x="28" y="28" width="584" height="404" fill="none" stroke="#1C1B19" stroke-width="2"/>
+        <text x="52" y="78" font-family="ui-monospace,monospace" font-size="22" font-weight="700" fill="#1C1B19">${safeLabel}</text>
+        <text x="52" y="108" font-family="ui-monospace,monospace" font-size="14" fill="#6F6A62">${safeSub}</text>
+        <line x1="52" y1="128" x2="588" y2="128" stroke="#1C1B19"/>
+        <rect x="52" y="156" width="360" height="12" fill="#1C1B19"/>
+        <rect x="52" y="184" width="480" height="8" fill="#6F6A62"/>
+        <rect x="52" y="204" width="430" height="8" fill="#6F6A62"/>
+        <rect x="52" y="248" width="220" height="12" fill="#1C1B19"/>
+        <rect x="52" y="276" width="500" height="8" fill="#6F6A62"/>
+        <rect x="52" y="296" width="390" height="8" fill="#6F6A62"/>
+        <text x="52" y="380" font-family="ui-monospace,monospace" font-size="13" fill="#1C1B19">VERIFIED SCAN</text>
+      </svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420">
+        <rect width="640" height="420" fill="#F2F0EC"/>
+        <circle cx="500" cy="110" r="48" fill="#FAF9F6"/>
+        <path d="M0 420 L210 190 L360 320 L470 230 L640 420 Z" fill="#E5E2DC"/>
+        <path d="M80 420 L280 230 L520 420 Z" fill="#6F6A62" opacity="0.55"/>
+        <text x="36" y="56" font-family="sans-serif" font-size="20" font-weight="600" fill="#1C1B19">${safeLabel}</text>
+        <text x="36" y="82" font-family="sans-serif" font-size="14" fill="#6F6A62">${safeSub}</text>
+      </svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
-function isOpen(id) {
-  const el = document.getElementById(id);
-  return !!(el && el.getAttribute('data-open') === 'true');
+function checkList(items) {
+  return '<ul class="folio-checks">' + items.map(([text, done]) =>
+    '<li data-checked="' + (done ? 'true' : 'false') + '"><span class="check" contenteditable="false"></span><span class="check-text">' + escapeHTML(text) + '</span></li>'
+  ).join('') + '</ul>';
 }
 
-function syncSearchChrome() {
-  const hasQuery = appState.searchQuery.trim().length > 0;
-  setOpen('clear-search-btn', hasQuery);
-  const hint = document.getElementById('search-shortcut-hint');
-  if (!hint) return;
-  hint.style.display = hasQuery ? 'none' : '';
+function getDefaultSampleNotes() {
+  const releaseNotes = 'Release freeze is 15 December 2026.\nSearch latency is down 42 percent.\n';
+  return [
+    {
+      id: 'note-trip',
+      section: 'personal',
+      title: 'December trip and Abuja packing',
+      bodyHtml: '<p>Mid-December flights are confirmed. Pack light layers, the camera charger, and a printed hotel card.</p><ul><li>Passport and ID</li><li>Headphones</li><li>Power bank</li></ul>',
+      date: '2026-12-03',
+      updatedAt: '2026-12-03T16:40:00.000Z',
+      pinnedAt: null,
+      locked: false,
+      attachments: [{
+        id: 'att-itinerary',
+        type: 'scan',
+        name: 'Flight_Itinerary_Scan.png',
+        size: '86 KB',
+        dataUrl: createSampleGraphicURI('scan', 'BOARDING AND ITINERARY RECEIPT', 'REF ABV-8842 · DECEMBER 2026'),
+        ocrText: 'BOARDING AND ITINERARY RECEIPT\nREF ABV-8842\nDECEMBER 2026\nPassenger Folio sample\nVerified scan'
+      }]
+    },
+    {
+      id: 'note-shelves',
+      section: 'personal',
+      title: 'Living room shelves and light',
+      bodyHtml: '<p>Warm oak floating shelves with alabaster linen shades. Keep the room in stone, clay, and charcoal.</p>',
+      date: '2026-10-18',
+      updatedAt: '2026-10-18T11:15:00.000Z',
+      pinnedAt: null,
+      locked: false,
+      attachments: [{
+        id: 'att-mood',
+        type: 'image',
+        name: 'Stone_palette.png',
+        size: '54 KB',
+        dataUrl: createSampleGraphicURI('image', 'Warm stone palette', 'October 2026'),
+        ocrText: ''
+      }]
+    },
+    {
+      id: 'note-reading',
+      section: 'personal',
+      title: 'Quarter reading list',
+      bodyHtml: '<p>Finished the summer stack. The rest of the list stays short on purpose.</p>' + checkList([['The Creative Act', true], ['Thinking in Systems', false]]),
+      date: '2026-08-22',
+      updatedAt: '2026-08-22T19:05:00.000Z',
+      pinnedAt: null,
+      locked: false,
+      attachments: []
+    },
+    {
+      id: 'note-roadmap',
+      section: 'work',
+      title: 'Q4 product roadmap review',
+      bodyHtml: '<p>The December release train is holding. Global search latency is down and design has signed the last flows.</p><h2>Release checklist</h2>' + checkList([['Finalize the release notes', true], ['Sign off the security audit', false], ['Draft the Q1 2027 OKRs', false]]),
+      date: '2026-12-04',
+      updatedAt: '2026-12-04T10:15:00.000Z',
+      pinnedAt: null,
+      locked: false,
+      attachments: [{
+        id: 'att-release',
+        type: 'doc',
+        name: 'Release_notes.txt',
+        size: '1 KB',
+        dataUrl: 'data:text/plain;charset=utf-8,' + encodeURIComponent(releaseNotes),
+        ocrText: ''
+      }]
+    },
+    {
+      id: 'note-onsite',
+      section: 'work',
+      title: 'Client onsite notes',
+      bodyHtml: '<p>Workshop in the client studio. They want the work notes searchable, including photographed whiteboards, without mixing them into personal writing.</p>',
+      date: '2026-11-12',
+      updatedAt: '2026-11-12T15:00:00.000Z',
+      pinnedAt: null,
+      locked: false,
+      attachments: []
+    },
+    {
+      id: 'note-hiring',
+      section: 'work',
+      title: 'Hiring panel debrief',
+      bodyHtml: '<p>Three conversations this week. Favor the candidate who writes clearly and keeps scope calm.</p>',
+      date: '2026-09-08',
+      updatedAt: '2026-09-08T17:40:00.000Z',
+      pinnedAt: null,
+      locked: false,
+      attachments: []
+    }
+  ];
 }
 
-function updateSectionTabsUI() {
-  const personalCount = appState.notes.filter(function (note) { return note.section === 'personal'; }).length;
-  const workCount = appState.notes.filter(function (note) { return note.section === 'work'; }).length;
-  document.getElementById('count-personal').textContent = String(personalCount);
-  document.getElementById('count-work').textContent = String(workCount);
+const ALLOWED_TAGS = new Set(['P', 'BR', 'H1', 'H2', 'H3', 'STRONG', 'B', 'EM', 'I', 'UL', 'OL', 'LI', 'SPAN', 'DIV']);
 
-  const isSearching = appState.searchQuery.trim().length > 0;
-  const activeClasses = ['bg-white', 'dark:bg-stone-900', 'text-stone-900', 'dark:text-stone-100', 'shadow-xs'];
-  const inactiveClasses = ['text-stone-500', 'dark:text-stone-400', 'hover:text-stone-800', 'dark:hover:text-stone-200'];
-
-  function paint(tab, active) {
-    activeClasses.forEach(function (cls) { tab.classList.toggle(cls, active); });
-    inactiveClasses.forEach(function (cls) { tab.classList.toggle(cls, !active); });
-    tab.setAttribute('aria-pressed', active ? 'true' : 'false');
-  }
-
-  const tabPersonal = document.getElementById('tab-personal');
-  const tabWork = document.getElementById('tab-work');
-  if (isSearching) {
-    paint(tabPersonal, false);
-    paint(tabWork, false);
-  } else if (appState.activeSection === 'work') {
-    paint(tabPersonal, false);
-    paint(tabWork, true);
-  } else {
-    paint(tabPersonal, true);
-    paint(tabWork, false);
-  }
-}
-
-function highlightMatch(rawText, query) {
-  const text = String(rawText || '');
-  if (!query) return escapeHTML(text);
-  const safeQuery = String(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(safeQuery, 'gi');
-  let result = '';
-  let last = 0;
-  let match;
-  while ((match = regex.exec(text)) !== null) {
-    result += escapeHTML(text.slice(last, match.index));
-    result += '<mark class="bg-amber-300/70 dark:bg-amber-500/40 text-inherit rounded px-0.5">' + escapeHTML(match[0]) + '</mark>';
-    last = match.index + match[0].length;
-    if (match[0].length === 0) break;
-  }
-  result += escapeHTML(text.slice(last));
-  return result;
-}
-
-function previewText(text, query) {
-  const flat = String(text || '').trim().replace(/\n+/g, ' ');
-  if (!flat) return 'No additional text';
-  if (!query) return flat;
-  const idx = flat.toLowerCase().indexOf(String(query).toLowerCase());
-  if (idx <= 48) return flat;
-  const start = Math.max(0, idx - 28);
-  return (start > 0 ? '…' : '') + flat.slice(start);
-}
-
-function renderNoteCardHTML(note, showBadges, query) {
-  const selected = note.id === appState.activeNoteId;
-  const qInfo = getQuarterInfo(note.date);
-  const titleText = (note.title || '').trim() || 'Untitled Note';
-  const bodyPreview = previewText(note.body, query);
-  const attCount = (note.attachments || []).length;
-  const cardClasses = selected
-    ? 'bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 shadow-xs ring-1 ring-stone-900/5 dark:ring-white/5'
-    : 'bg-white/50 dark:bg-stone-850/40 hover:bg-white dark:hover:bg-stone-800/70 border-transparent hover:border-stone-200/80 dark:hover:border-stone-800';
-
-  let badges = '';
-  if (showBadges) {
-    const sectionBadge = note.section === 'personal'
-      ? '<span class="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300"><span class="w-1.5 h-1.5 rounded-full bg-amber-600 dark:bg-amber-400"></span>Personal</span>'
-      : '<span class="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-700 dark:text-slate-300"><span class="w-1.5 h-1.5 rounded-full bg-slate-600 dark:bg-slate-400"></span>Work</span>';
-    badges = '<div class="flex items-center justify-between gap-1.5 mb-1.5">' + sectionBadge +
-      '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-stone-200/80 dark:bg-stone-700/80 text-stone-600 dark:text-stone-300">' +
-      escapeHTML(qInfo.label) + '</span></div>';
-  }
-
-  const attachmentRow = attCount > 0
-    ? '<div class="mt-2 flex items-center gap-1.5 text-[11px] text-stone-400 dark:text-stone-500"><i data-lucide="paperclip" class="w-3 h-3"></i><span>' +
-      attCount + ' ' + (attCount === 1 ? 'attachment' : 'attachments') + '</span></div>'
-    : '';
-
-  return '<div role="button" tabindex="0" data-note-id="' + escapeHTML(note.id) + '" data-section="' + escapeHTML(note.section) + '" class="p-3 rounded-xl border cursor-pointer transition-all ' + cardClasses + '">' +
-    badges +
-    '<h4 class="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">' + highlightMatch(titleText, query) + '</h4>' +
-    '<div class="flex items-center gap-2 mt-1 text-xs text-stone-500 dark:text-stone-400"><span class="shrink-0 font-medium text-stone-400 dark:text-stone-500">' +
-    escapeHTML(formatShortDate(note.date)) + '</span><span class="truncate min-w-0">' + highlightMatch(bodyPreview, query) + '</span></div>' +
-    attachmentRow +
-    '</div>';
-}
-
-function emptyListHTML(icon, title, message) {
-  return '<div class="py-12 px-4 text-center space-y-2">' +
-    '<div class="w-10 h-10 rounded-full bg-stone-200/70 dark:bg-stone-800 mx-auto flex items-center justify-center text-stone-400"><i data-lucide="' + icon + '" class="w-5 h-5"></i></div>' +
-    '<p class="text-sm font-medium text-stone-600 dark:text-stone-300">' + title + '</p>' +
-    '<p class="text-xs text-stone-400 dark:text-stone-500">' + message + '</p></div>';
-}
-
-function revealNoteCard(container) {
-  if (!appState.activeNoteId) return;
-  const el = container.querySelector('[data-note-id="' + CSS.escape(String(appState.activeNoteId)) + '"]');
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
-}
-
-function renderNotesList(options) {
-  options = options || {};
-  const container = document.getElementById('notes-list-container');
-  const statusLabel = document.getElementById('sidebar-context-label');
-  const quartersSummary = document.getElementById('sidebar-quarters-summary');
-  const previousScroll = container.scrollTop;
-  const query = appState.searchQuery.trim().toLowerCase();
-  let html = '';
-
-  if (query.length > 0) {
-    const matches = appState.notes.filter(function (note) {
-      const qInfo = getQuarterInfo(note.date);
-      const haystack = [
-        note.title || '',
-        note.body || '',
-        qInfo.label,
-        note.section,
-        dateSearchText(note.date)
-      ].join(' ').toLowerCase();
-      const inAtt = (note.attachments || []).some(function (att) {
-        return String(att.name || '').toLowerCase().includes(query);
-      });
-      return haystack.includes(query) || inAtt;
-    }).sort(byDateDesc);
-
-    statusLabel.textContent = 'Global Search • Personal & Work';
-    quartersSummary.textContent = matches.length + ' ' + (matches.length === 1 ? 'match' : 'matches');
-    html = matches.length
-      ? '<div class="space-y-2">' + matches.map(function (note) { return renderNoteCardHTML(note, true, query); }).join('') + '</div>'
-      : emptyListHTML('search-x', 'No matching notes', 'No notes found across Personal or Work for "' + escapeHTML(appState.searchQuery) + '".');
-  } else {
-    const sectionNotes = appState.notes.filter(function (note) {
-      return note.section === appState.activeSection;
-    }).sort(byDateDesc);
-    const sectionTitle = sectionName(appState.activeSection);
-    statusLabel.textContent = sectionTitle + ' • Curated by Quarter';
-
-    const quarterGroups = new Map();
-    sectionNotes.forEach(function (note) {
-      const qInfo = getQuarterInfo(note.date);
-      if (!quarterGroups.has(qInfo.label)) {
-        quarterGroups.set(qInfo.label, { label: qInfo.label, sortKey: qInfo.sortKey, notes: [] });
+function sanitizeHtml(html) {
+  const doc = new DOMParser().parseFromString('<div>' + String(html || '') + '</div>', 'text/html');
+  const root = doc.body;
+  let dirty = true;
+  let guard = 0;
+  while (dirty && guard < 12) {
+    dirty = false;
+    guard += 1;
+    root.querySelectorAll('*').forEach((el) => {
+      if (!ALLOWED_TAGS.has(el.tagName)) {
+        el.replaceWith(...el.childNodes);
+        dirty = true;
       }
-      quarterGroups.get(qInfo.label).notes.push(note);
     });
-
-    // Quarters with no notes are omitted entirely.
-    const activeQuarters = Array.from(quarterGroups.values())
-      .filter(function (group) { return group.notes.length > 0; })
-      .sort(function (a, b) { return b.sortKey - a.sortKey; });
-
-    quartersSummary.textContent = activeQuarters.length + ' active ' + (activeQuarters.length === 1 ? 'quarter' : 'quarters');
-    html = activeQuarters.length
-      ? activeQuarters.map(function (group) {
-        return '<section class="space-y-2" data-quarter="' + escapeHTML(group.label) + '">' +
-          '<div class="sticky top-0 z-10 flex items-center justify-between px-1.5 py-1 bg-stone-100/95 dark:bg-stone-900/95 backdrop-blur-xs">' +
-          '<div class="flex items-center gap-2"><span class="text-xs font-bold tracking-wider uppercase text-stone-700 dark:text-stone-200">' +
-          escapeHTML(group.label) + '</span><span class="h-px w-6 bg-stone-300 dark:bg-stone-700"></span></div>' +
-          '<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-stone-200/80 dark:bg-stone-800 text-stone-500 dark:text-stone-400">' +
-          group.notes.length + ' ' + (group.notes.length === 1 ? 'note' : 'notes') + '</span></div>' +
-          '<div class="space-y-1.5">' + group.notes.map(function (note) { return renderNoteCardHTML(note, false, ''); }).join('') + '</div></section>';
-      }).join('')
-      : emptyListHTML('folder-open', 'No ' + escapeHTML(sectionTitle) + ' notes yet', 'Quarters will appear automatically as soon as you add a note.');
   }
-
-  container.innerHTML = html;
-  if (options.preserveScroll) container.scrollTop = previousScroll;
-  else if (options.reveal) revealNoteCard(container);
-  refreshIcons(container);
+  root.querySelectorAll('*').forEach((el) => {
+    if (el.tagName === 'LI') {
+      const checked = el.getAttribute('data-checked') === 'true' ? 'true' : 'false';
+      [...el.attributes].forEach((attr) => el.removeAttribute(attr.name));
+      el.setAttribute('data-checked', checked);
+      return;
+    }
+    if (el.tagName === 'UL') {
+      const checks = el.classList.contains('folio-checks');
+      [...el.attributes].forEach((attr) => el.removeAttribute(attr.name));
+      if (checks) el.className = 'folio-checks';
+      return;
+    }
+    if (el.tagName === 'SPAN') {
+      const isCheck = el.classList.contains('check');
+      const isText = el.classList.contains('check-text');
+      [...el.attributes].forEach((attr) => el.removeAttribute(attr.name));
+      if (isCheck) {
+        el.className = 'check';
+        el.setAttribute('contenteditable', 'false');
+      } else if (isText) {
+        el.className = 'check-text';
+      }
+      return;
+    }
+    [...el.attributes].forEach((attr) => el.removeAttribute(attr.name));
+  });
+  return root.innerHTML;
 }
 
-function autosizeBody() {
-  const el = document.getElementById('note-body-input');
-  if (!el) return;
-  el.style.overflowY = 'hidden';
-  el.style.height = 'auto';
-  el.style.height = Math.max(el.scrollHeight, 220) + 'px';
+function plainText(html) {
+  const holder = document.createElement('div');
+  holder.innerHTML = sanitizeHtml(html);
+  return (holder.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
-function renderAttachmentCard(att) {
-  if (att.type === 'image' || att.type === 'scan') {
-    const src = safeImageUrl(att.dataUrl);
-    const isScan = att.type === 'scan';
-    const badge = isScan
-      ? '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-stone-900/85 text-amber-300 backdrop-blur-xs flex items-center gap-1"><i data-lucide="scan-line" class="w-3 h-3"></i> Scanned Doc</span>'
-      : '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-stone-900/75 text-stone-100 backdrop-blur-xs flex items-center gap-1"><i data-lucide="image" class="w-3 h-3"></i> Photo</span>';
-    const fit = isScan ? 'object-contain' : 'object-cover';
-    const visual = src
-      ? '<img src="' + escapeHTML(src) + '" alt="' + escapeHTML(att.name) + '" class="w-full h-full ' + fit + ' group-hover:scale-[1.02] transition-transform duration-200" />'
-      : '<div class="text-xs text-stone-400 px-3 text-center">Preview unavailable</div>';
-    return '<div class="group relative rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden shadow-2xs flex flex-col">' +
-      '<div data-preview-attachment="' + escapeHTML(att.id) + '" class="relative h-40 bg-stone-100 dark:bg-stone-950 overflow-hidden cursor-zoom-in flex items-center justify-center">' +
-      visual + badge + '</div>' +
-      '<div class="px-3 py-2 flex items-center justify-between gap-2 border-t border-stone-100 dark:border-stone-800">' +
-      '<div class="min-w-0"><p class="text-xs font-medium text-stone-800 dark:text-stone-200 truncate">' + escapeHTML(att.name) + '</p>' +
-      '<p class="text-[10px] text-stone-400">' + escapeHTML(att.size || 'Image') + '</p></div>' +
-      '<button type="button" data-remove-attachment="' + escapeHTML(att.id) + '" class="p-1.5 rounded-lg text-stone-400 hover:text-red-500 hover:bg-stone-100 dark:hover:bg-stone-800" title="Remove attachment">' +
-      '<i data-lucide="x" class="w-3.5 h-3.5"></i></button></div></div>';
-  }
+function sanitizeAttachment(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = raw.type === 'scan' || raw.type === 'image' || raw.type === 'doc' ? raw.type : 'doc';
+  const dataUrl = type === 'doc' ? safeFileUrl(raw.dataUrl) : safeImageUrl(raw.dataUrl);
+  if (!dataUrl) return null;
+  return {
+    id: String(raw.id || uid('att')),
+    type,
+    name: String(raw.name || 'Attachment').slice(0, 180),
+    size: String(raw.size || ''),
+    dataUrl,
+    ocrText: String(raw.ocrText || '').slice(0, 20000)
+  };
+}
 
-  const fileUrl = safeFileUrl(att.dataUrl);
-  const download = fileUrl
-    ? '<a href="' + escapeHTML(fileUrl) + '" download="' + escapeHTML(att.name) + '" class="p-1.5 rounded-lg text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800" title="Download File"><i data-lucide="download" class="w-4 h-4"></i></a>'
-    : '';
-  return '<div class="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-3 flex items-center justify-between gap-3 shadow-2xs">' +
-    '<div class="flex items-center gap-3 min-w-0"><div class="w-10 h-10 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 flex items-center justify-center shrink-0"><i data-lucide="file-text" class="w-5 h-5"></i></div>' +
-    '<div class="min-w-0"><p class="text-xs font-semibold text-stone-800 dark:text-stone-100 truncate">' + escapeHTML(att.name) + '</p>' +
-    '<p class="text-[11px] text-stone-400">' + escapeHTML(att.size || 'Document File') + '</p></div></div>' +
-    '<div class="flex items-center gap-1 shrink-0">' + download +
-    '<button type="button" data-remove-attachment="' + escapeHTML(att.id) + '" class="p-1.5 rounded-lg text-stone-400 hover:text-red-500 hover:bg-stone-100 dark:hover:bg-stone-800" title="Remove attachment"><i data-lucide="x" class="w-4 h-4"></i></button></div></div>';
+function sanitizeNote(raw) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(raw && raw.date) ? raw.date : todayISO();
+  return {
+    id: String((raw && raw.id) || uid('note')),
+    section: raw && raw.section === 'work' ? 'work' : 'personal',
+    title: String((raw && raw.title) || ''),
+    bodyHtml: sanitizeHtml(raw && raw.bodyHtml),
+    date,
+    updatedAt: raw && raw.updatedAt ? String(raw.updatedAt) : new Date().toISOString(),
+    pinnedAt: Number.isFinite(raw && raw.pinnedAt) ? raw.pinnedAt : null,
+    locked: !!(raw && raw.locked),
+    attachments: Array.isArray(raw && raw.attachments) ? raw.attachments.map(sanitizeAttachment).filter(Boolean) : []
+  };
+}
+
+function enforcePinLimit(notes) {
+  const groups = new Map();
+  notes.forEach((note) => {
+    if (!note.pinnedAt) return;
+    const key = note.section + ':' + quarterInfo(note.date).sortKey;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(note);
+  });
+  groups.forEach((list) => {
+    list.sort((a, b) => b.pinnedAt - a.pinnedAt);
+    list.slice(3).forEach((note) => { note.pinnedAt = null; });
+  });
+}
+
+function findNote(id) {
+  return state.notes.find((note) => note.id === id) || null;
+}
+
+function activeNote() {
+  return findNote(state.activeNoteId);
+}
+
+function notesIn(section) {
+  return state.notes.filter((note) => note.section === section);
+}
+
+function workspaceLocked(section) {
+  return !!state.workspaceLocks[section] && !session.workspaces[section];
+}
+
+function noteConcealed(note) {
+  return state.cleanDesk && note.section === 'personal';
+}
+
+function noteLocked(note) {
+  return !!note.locked && !session.notes.has(note.id);
+}
+
+function saveState() {
+  const payload = {
+    version: 2,
+    notes: state.notes,
+    activeSection: state.activeSection,
+    activeNoteId: state.activeNoteId,
+    cleanDesk: state.cleanDesk,
+    pinHash: state.pinHash,
+    workspaceLocks: state.workspaceLocks
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    return true;
+  } catch (err) {
+    toast('Could not save. Storage on this device is full.');
+    return false;
+  }
+}
+
+function freshSeed() {
+  state.notes = getDefaultSampleNotes().map(sanitizeNote);
+  state.activeSection = 'personal';
+  state.activeNoteId = state.notes[0].id;
+  state.cleanDesk = false;
+  state.pinHash = null;
+  state.workspaceLocks = { personal: false, work: false };
+  state.searchQuery = '';
+  state.searchScope = 'all';
+  session.workspaces.personal = false;
+  session.workspaces.work = false;
+  session.notes.clear();
+}
+
+function loadState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (!raw || !Array.isArray(raw.notes)) throw new Error('empty');
+    state.notes = raw.notes.map(sanitizeNote);
+    state.activeSection = raw.activeSection === 'work' ? 'work' : 'personal';
+    state.activeNoteId = raw.activeNoteId || null;
+    state.cleanDesk = !!raw.cleanDesk;
+    state.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : null;
+    state.workspaceLocks = {
+      personal: !!(raw.workspaceLocks && raw.workspaceLocks.personal),
+      work: !!(raw.workspaceLocks && raw.workspaceLocks.work)
+    };
+  } catch (err) {
+    freshSeed();
+  }
+  enforcePinLimit(state.notes);
+  normalizeSelection();
+}
+
+function normalizeSelection() {
+  if (state.cleanDesk && state.activeSection === 'personal') state.activeSection = 'work';
+  const current = activeNote();
+  if (!current || noteConcealed(current)) {
+    const pool = state.searchQuery ? searchResults() : notesIn(state.activeSection);
+    const visible = pool.find((note) => !noteConcealed(note));
+    state.activeNoteId = visible ? visible.id : null;
+    if (visible) state.activeSection = visible.section;
+  }
+}
+
+async function hashPin(pin) {
+  if (!window.crypto || !crypto.subtle) return 'plain:' + pin;
+  const bytes = new TextEncoder().encode('folio-pin-v1:' + pin);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function pinnedPeers(note) {
+  const key = quarterInfo(note.date).sortKey;
+  return state.notes.filter((other) =>
+    other.id !== note.id &&
+    other.section === note.section &&
+    other.pinnedAt &&
+    quarterInfo(other.date).sortKey === key
+  );
+}
+
+function groupNotes(notes) {
+  const map = new Map();
+  notes.forEach((note) => {
+    const info = quarterInfo(note.date);
+    if (!map.has(info.sortKey)) map.set(info.sortKey, { ...info, notes: [] });
+    map.get(info.sortKey).notes.push(note);
+  });
+  return [...map.values()].sort((a, b) => b.sortKey - a.sortKey).map((group) => {
+    group.notes.sort((a, b) => {
+      if (!!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
+      if (a.pinnedAt && b.pinnedAt && a.pinnedAt !== b.pinnedAt) return b.pinnedAt - a.pinnedAt;
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return a.updatedAt < b.updatedAt ? 1 : -1;
+    });
+    return group;
+  });
+}
+
+function dateBits(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  if (Number.isNaN(d.getTime())) return dateStr || '';
+  return [
+    dateStr,
+    d.toLocaleDateString('en', { month: 'long' }),
+    d.toLocaleDateString('en', { month: 'short' }),
+    String(d.getDate()),
+    String(d.getFullYear())
+  ].join(' ');
+}
+
+function haystack(note) {
+  const files = note.attachments.map((att) => att.name + ' ' + (att.ocrText || '')).join(' ');
+  return [
+    note.title,
+    plainText(note.bodyHtml),
+    quarterInfo(note.date).label,
+    note.section,
+    files,
+    dateBits(note.date)
+  ].join('\n').toLowerCase();
+}
+
+function hasScan(note) {
+  return note.attachments.some((att) => att.type === 'scan' || (att.ocrText && att.ocrText.trim()));
+}
+
+function searchResults() {
+  const q = state.searchQuery.trim().toLowerCase();
+  if (!q) return [];
+  return state.notes.filter((note) => {
+    if (state.searchScope === 'work' && note.section !== 'work') return false;
+    if (state.searchScope === 'personal' && note.section !== 'personal') return false;
+    if (state.searchScope === 'scans' && !hasScan(note)) return false;
+    return haystack(note).includes(q);
+  }).sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+function highlight(text, query) {
+  const src = String(text || '');
+  const q = query.trim();
+  if (!q) return escapeHTML(src);
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig');
+  let out = '';
+  let last = 0;
+  for (const match of src.matchAll(re)) {
+    out += escapeHTML(src.slice(last, match.index));
+    out += '<mark>' + escapeHTML(match[0]) + '</mark>';
+    last = match.index + match[0].length;
+  }
+  return out + escapeHTML(src.slice(last));
+}
+
+function editorOpen() {
+  return $('editor-wrap').dataset.open === 'true';
+}
+
+function commitEditor(options) {
+  const quiet = options && options.quiet;
+  if (!editorOpen()) return;
+  const note = activeNote();
+  if (!note || noteLocked(note)) return;
+  const previousDate = note.date;
+  note.title = $('note-title').value;
+  note.bodyHtml = sanitizeHtml($('note-body').innerHTML);
+  const nextDate = $('note-date').value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) note.date = nextDate;
+  else $('note-date').value = note.date;
+  note.updatedAt = new Date().toISOString();
+  if (note.pinnedAt && quarterInfo(previousDate).sortKey !== quarterInfo(note.date).sortKey && pinnedPeers(note).length >= 3) {
+    note.pinnedAt = null;
+    toast(quarterInfo(note.date).label + ' already has 3 pins. This note was unpinned.');
+  } else if (!quiet && previousDate !== note.date) {
+    toast('Curated under ' + quarterInfo(note.date).label);
+  }
+  $('quarter-label').textContent = quarterInfo(note.date).label;
+  $('save-status').textContent = 'Saved ' + formatWhen(note.updatedAt);
+  if (!saveState()) return;
+  renderList({ preserveScroll: true });
+  renderChrome();
+}
+
+function scheduleSave() {
+  $('save-status').textContent = 'Saving…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => commitEditor({ quiet: true }), 320);
+}
+
+function renderChrome() {
+  const personal = notesIn('personal').length;
+  const work = notesIn('work').length;
+  $('count-personal').textContent = state.cleanDesk ? '' : String(personal);
+  $('count-work').textContent = String(work);
+  $('tab-personal').classList.toggle('is-on', state.activeSection === 'personal' && !state.searchQuery);
+  $('tab-work').classList.toggle('is-on', state.activeSection === 'work' && !state.searchQuery);
+  $('tab-personal').classList.toggle('is-disabled', state.cleanDesk);
+  $('tab-personal').setAttribute('aria-selected', String(state.activeSection === 'personal' && !state.searchQuery));
+  $('tab-work').setAttribute('aria-selected', String(state.activeSection === 'work' && !state.searchQuery));
+  $('clean-desk-btn').setAttribute('aria-pressed', String(state.cleanDesk));
+  $('clean-desk-btn').title = state.cleanDesk ? 'Clean Desk is on' : 'Clean Desk';
+  const searching = state.searchQuery.trim().length > 0;
+  $('search-filters').dataset.open = searching ? 'true' : 'false';
+  $('search-kbd').style.display = searching ? 'none' : '';
+  $('clear-search').dataset.open = searching ? 'true' : 'false';
+  document.querySelectorAll('#search-filters .pill').forEach((pill) => {
+    pill.classList.toggle('is-on', pill.dataset.scope === state.searchScope);
+  });
+  const lockedHere = workspaceLocked(state.activeSection) && !searching;
+  $('workspace-lock').dataset.open = lockedHere ? 'true' : 'false';
+  $('workspace-lock-copy').textContent = (state.activeSection === 'work' ? 'Work' : 'Personal') + ' is locked.';
+  $('notes-scroll').style.display = lockedHere ? 'none' : '';
+  $('new-note-btn').style.display = lockedHere || searching ? 'none' : '';
+  $('lock-personal').checked = !!state.workspaceLocks.personal;
+  $('lock-work').checked = !!state.workspaceLocks.work;
+  $('pin-status').textContent = state.pinHash
+    ? 'A PIN is set. It unlocks locked notes and workspaces on this device.'
+    : 'No PIN yet. Set one to lock a note or a workspace.';
+  $('remove-pin-btn').style.display = state.pinHash ? '' : 'none';
+  $('set-pin-btn').textContent = state.pinHash ? 'Change PIN' : 'Set PIN';
+}
+
+function cardMarkup(note, query) {
+  const info = quarterInfo(note.date);
+  const active = note.id === state.activeNoteId ? ' is-active' : '';
+  if (noteConcealed(note)) {
+    return '<button type="button" class="note-card is-concealed' + active + '" data-id="' + note.id + '">' +
+      '<span class="badge">Personal</span><span class="skeleton"></span><span class="skeleton short"></span>' +
+      '<span class="note-meta"><span class="badge">' + escapeHTML(info.label) + '</span> Concealed</span></button>';
+  }
+  const locked = noteLocked(note);
+  const title = locked ? 'Locked note' : (note.title.trim() || 'Untitled');
+  const preview = locked ? 'Enter the PIN to read this note' : (plainText(note.bodyHtml) || 'No text yet');
+  const pin = note.pinnedAt ? '<i data-lucide="pin" class="w-3 h-3"></i>' : '';
+  const lock = note.locked ? '<i data-lucide="lock" class="w-3 h-3"></i>' : '';
+  const badges = query
+    ? '<span class="badge">' + (note.section === 'work' ? 'Work' : 'Personal') + '</span><span class="badge">' + escapeHTML(info.label) + '</span>'
+    : '<span>' + escapeHTML(formatDay(note.date)) + '</span>';
+  return '<button type="button" class="note-card' + active + '" data-id="' + note.id + '">' +
+    '<span class="note-title">' + highlight(title, locked ? '' : query) + '</span>' +
+    '<span class="note-preview">' + highlight(preview, locked ? '' : query) + '</span>' +
+    '<span class="note-meta">' + badges + pin + lock + '</span></button>';
+}
+
+function renderList(options) {
+  const preserve = options && options.preserveScroll;
+  const reveal = options && options.reveal;
+  const scroller = $('notes-scroll');
+  const top = scroller.scrollTop;
+  const query = state.searchQuery.trim();
+  let html = '';
+  if (query) {
+    const results = searchResults();
+    if (!results.length) {
+      html = '<p class="px-4 py-8 text-sm text-mute">No notes match this search.</p>';
+    } else {
+      html = results.map((note) => cardMarkup(note, query)).join('');
+    }
+  } else if (!workspaceLocked(state.activeSection)) {
+    const groups = groupNotes(notesIn(state.activeSection));
+    if (!groups.length) {
+      html = '<p class="px-4 py-8 text-sm text-mute">No notes in this workspace yet.</p>';
+    } else {
+      html = groups.map((group) =>
+        '<h2 class="quarter-label">' + escapeHTML(group.label) + '</h2>' +
+        group.notes.map((note) => cardMarkup(note, '')).join('')
+      ).join('');
+    }
+  }
+  scroller.innerHTML = html;
+  refreshIcons(scroller);
+  if (preserve) scroller.scrollTop = top;
+  if (reveal) {
+    const card = scroller.querySelector('.note-card.is-active');
+    if (card) card.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function renderAttachments(note) {
-  const wrapper = document.getElementById('attachments-wrapper');
-  const grid = document.getElementById('attachments-grid');
-  const countEl = document.getElementById('attachments-count');
-  const attachments = note.attachments || [];
-  if (!attachments.length) {
-    setOpen(wrapper, false);
-    grid.innerHTML = '';
+  const host = $('attachments');
+  if (!note.attachments.length) {
+    host.innerHTML = '<p class="text-sm text-mute">Photos, files, and scans added to this note stay with it.</p>';
     return;
   }
-  setOpen(wrapper, true);
-  countEl.textContent = String(attachments.length);
-  grid.innerHTML = attachments.map(renderAttachmentCard).join('');
+  const media = note.attachments.filter((att) => att.type !== 'doc');
+  const docs = note.attachments.filter((att) => att.type === 'doc');
+  const mediaHtml = media.length ? '<div class="attach-grid">' + media.map((att) => {
+    const fit = att.type === 'scan' ? 'contain' : 'cover';
+    const ocr = att.type === 'scan'
+      ? '<textarea class="ocr-box" data-ocr="' + att.id + '" aria-label="Recognized text for ' + escapeHTML(att.name) + '">' + escapeHTML(att.ocrText) + '</textarea>'
+      : '';
+    return '<article class="shot" data-att="' + att.id + '"><button type="button" class="zoom" data-preview="' + att.id + '"><img class="' + fit + '" alt="' + escapeHTML(att.name) + '" src="' + att.dataUrl + '" /></button><div class="file-actions"><span class="name">' + escapeHTML(att.name) + '</span><button type="button" class="mini" data-download="' + att.id + '">Download</button><button type="button" class="mini" data-remove="' + att.id + '" aria-label="Remove attachment">Remove</button></div>' + ocr + '</article>';
+  }).join('') + '</div>' : '';
+  const docHtml = docs.length ? '<div class="doc-list">' + docs.map((att) =>
+    '<article class="doc-row" data-att="' + att.id + '"><i data-lucide="file-text" class="w-5 h-5"></i><div class="doc-copy"><p class="doc-name">' + escapeHTML(att.name) + '</p><p class="doc-size">' + escapeHTML(att.size || 'Document') + '</p></div><button type="button" class="mini" data-download="' + att.id + '">Download</button><button type="button" class="mini" data-remove="' + att.id + '" aria-label="Remove attachment">Remove</button></article>'
+  ).join('') + '</div>' : '';
+  host.innerHTML = mediaHtml + docHtml;
+  refreshIcons(host);
+}
+
+function autosizeTitle() {
+  const field = $('note-title');
+  field.style.height = 'auto';
+  field.style.height = field.scrollHeight + 'px';
+}
+
+function concealEditorFields() {
+  $('note-body').innerHTML = '';
+  $('note-title').value = '';
+  $('attachments').innerHTML = '';
 }
 
 function renderEditor() {
   const note = activeNote();
-  if (!note) {
-    setOpen('empty-editor-state', true);
-    setOpen('active-editor-container', false);
+  if (!note || noteConcealed(note)) {
+    concealEditorFields();
+    $('empty-state').dataset.open = 'true';
+    $('note-gate').dataset.open = 'false';
+    $('editor-wrap').dataset.open = 'false';
     return;
   }
-
-  setOpen('empty-editor-state', false);
-  setOpen('active-editor-container', true);
-
-  const sectionSelect = document.getElementById('note-section-select');
-  const sectionDot = document.getElementById('note-section-dot');
-  sectionSelect.value = note.section;
-  sectionDot.className = note.section === 'personal'
-    ? 'w-2 h-2 rounded-full bg-amber-600 dark:bg-amber-400 absolute left-2.5 pointer-events-none'
-    : 'w-2 h-2 rounded-full bg-slate-600 dark:bg-slate-400 absolute left-2.5 pointer-events-none';
-
-  document.getElementById('note-date-input').value = note.date || getTodayISO();
-  document.getElementById('note-quarter-badge').textContent = getQuarterInfo(note.date).label;
-  document.getElementById('editor-formatted-date').textContent = formatDisplayDate(note.date);
-
-  const titleInput = document.getElementById('note-title-input');
-  const bodyInput = document.getElementById('note-body-input');
-  if (document.activeElement !== titleInput) titleInput.value = note.title || '';
-  if (document.activeElement !== bodyInput) bodyInput.value = note.body || '';
-  autosizeBody();
+  if (workspaceLocked(note.section)) {
+    concealEditorFields();
+    $('empty-state').dataset.open = 'false';
+    $('note-gate').dataset.open = 'true';
+    $('editor-wrap').dataset.open = 'false';
+    $('gate-title').textContent = (note.section === 'work' ? 'Work' : 'Personal') + ' is locked';
+    $('gate-copy').textContent = 'Enter the PIN to open this workspace.';
+    return;
+  }
+  if (noteLocked(note)) {
+    concealEditorFields();
+    $('empty-state').dataset.open = 'false';
+    $('note-gate').dataset.open = 'true';
+    $('editor-wrap').dataset.open = 'false';
+    $('gate-title').textContent = 'This note is locked';
+    $('gate-copy').textContent = 'Enter the PIN to read it on this device.';
+    return;
+  }
+  $('empty-state').dataset.open = 'false';
+  $('note-gate').dataset.open = 'false';
+  $('editor-wrap').dataset.open = 'true';
+  $('note-title').value = note.title;
+  autosizeTitle();
+  $('note-date').value = note.date;
+  $('quarter-label').textContent = quarterInfo(note.date).label;
+  $('save-status').textContent = 'Saved ' + formatWhen(note.updatedAt);
+  $('note-body').innerHTML = note.bodyHtml;
+  $('note-body').classList.toggle('is-empty', !plainText(note.bodyHtml));
+  $('move-btn').textContent = note.section === 'personal' ? 'Move to Work' : 'Move to Personal';
+  $('pin-btn').setAttribute('aria-pressed', note.pinnedAt ? 'true' : 'false');
+  $('pin-btn').title = note.pinnedAt ? 'Unpin' : 'Pin in this quarter';
+  $('lock-note-btn').title = note.locked ? 'Remove lock' : 'Lock note';
   renderAttachments(note);
 }
 
 function renderAll(options) {
-  options = options || {};
-  updateSectionTabsUI();
-  syncSearchChrome();
-  renderNotesList({
-    preserveScroll: !options.reveal,
-    reveal: !!options.reveal
-  });
+  renderChrome();
+  renderList(options || {});
   renderEditor();
-  refreshIcons();
 }
 
-function switchSection(section) {
-  if (section !== 'personal' && section !== 'work') return;
-  appState.activeSection = section;
-  if (appState.searchQuery) clearSearch(false);
-  const sectionNotes = appState.notes.filter(function (note) { return note.section === section; }).sort(byDateDesc);
-  if (!sectionNotes.some(function (note) { return note.id === appState.activeNoteId; })) {
-    appState.activeNoteId = sectionNotes.length ? sectionNotes[0].id : null;
-  }
-  saveState();
-  renderAll({ reveal: true });
-}
-
-function selectNote(noteId) {
-  const note = appState.notes.find(function (item) { return item.id === noteId; });
+function openNote(id) {
+  if (editorOpen()) commitEditor({ quiet: true });
+  const note = findNote(id);
   if (!note) return;
-  appState.activeNoteId = note.id;
-  appState.activeSection = note.section;
+  if (noteConcealed(note)) {
+    toast('Personal notes are concealed while Clean Desk is on.');
+    return;
+  }
+  if (workspaceLocked(note.section)) {
+    startPin({
+      purpose: 'unlock-workspace',
+      section: note.section,
+      after: () => openNote(id)
+    });
+    return;
+  }
+  if (noteLocked(note)) {
+    startPin({
+      purpose: 'unlock-note',
+      noteId: note.id,
+      after: () => openNote(id)
+    });
+    return;
+  }
+  state.activeSection = note.section;
+  state.activeNoteId = note.id;
   saveState();
   renderAll({ reveal: true });
-  hideMobileSidebarOnSmallScreens();
+  if (window.innerWidth < 768) $('sidebar').classList.add('is-hidden');
 }
 
-function createNewNote() {
-  const targetSection = appState.activeSection === 'work' ? 'work' : 'personal';
-  const newNote = {
+function showSidebar() {
+  $('sidebar').classList.remove('is-hidden');
+}
+
+function setSection(section) {
+  if (section === 'personal' && state.cleanDesk) {
+    toast('Personal is hidden while Clean Desk is on.');
+    return;
+  }
+  if (editorOpen()) commitEditor({ quiet: true });
+  state.searchQuery = '';
+  $('search-input').value = '';
+  state.activeSection = section;
+  if (workspaceLocked(section)) {
+    state.activeNoteId = null;
+    saveState();
+    renderAll();
+    return;
+  }
+  const first = notesIn(section).slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  state.activeNoteId = first ? first.id : null;
+  saveState();
+  renderAll({ reveal: true });
+}
+
+function createNote() {
+  if (state.cleanDesk && state.activeSection === 'personal') {
+    toast('Personal is hidden while Clean Desk is on.');
+    return;
+  }
+  if (workspaceLocked(state.activeSection)) {
+    toast('Unlock this workspace before adding a note.');
+    return;
+  }
+  if (editorOpen()) commitEditor({ quiet: true });
+  const note = sanitizeNote({
     id: uid('note'),
-    section: targetSection,
+    section: state.activeSection,
     title: '',
-    body: '',
-    date: getTodayISO(),
+    bodyHtml: '',
+    date: todayISO(),
     updatedAt: new Date().toISOString(),
+    pinnedAt: null,
+    locked: false,
     attachments: []
+  });
+  state.notes.unshift(note);
+  state.activeNoteId = note.id;
+  state.searchQuery = '';
+  $('search-input').value = '';
+  saveState();
+  renderAll({ reveal: true });
+  toast('Curated under ' + quarterInfo(note.date).label);
+  if (window.innerWidth < 768) $('sidebar').classList.add('is-hidden');
+  $('note-title').focus();
+}
+
+function togglePin() {
+  const note = activeNote();
+  if (!note || !editorOpen()) return;
+  commitEditor({ quiet: true });
+  if (note.pinnedAt) {
+    note.pinnedAt = null;
+    toast('Unpinned');
+  } else if (pinnedPeers(note).length >= 3) {
+    toast(quarterInfo(note.date).label + ' already has 3 pinned notes.');
+    return;
+  } else {
+    note.pinnedAt = Date.now();
+    toast('Pinned to the top of ' + quarterInfo(note.date).label);
+  }
+  saveState();
+  renderAll();
+}
+
+function moveNote() {
+  const note = activeNote();
+  if (!note || !editorOpen()) return;
+  commitEditor({ quiet: true });
+  const dest = note.section === 'personal' ? 'work' : 'personal';
+  if (dest === 'personal' && state.cleanDesk) {
+    note.section = dest;
+    if (note.pinnedAt && pinnedPeers(note).length >= 3) note.pinnedAt = null;
+    state.activeSection = 'work';
+    state.activeNoteId = null;
+    saveState();
+    renderAll();
+    toast('Moved to Personal. Clean Desk is concealing it.');
+    return;
+  }
+  note.section = dest;
+  if (note.pinnedAt && pinnedPeers(note).length >= 3) {
+    note.pinnedAt = null;
+    toast('Moved to ' + (dest === 'work' ? 'Work' : 'Personal') + ' and unpinned. That quarter already has 3 pins.');
+  } else {
+    toast('Moved to ' + (dest === 'work' ? 'Work' : 'Personal'));
+  }
+  state.activeSection = dest;
+  saveState();
+  renderAll({ reveal: true });
+}
+
+function deleteNote() {
+  const note = activeNote();
+  if (!note) return;
+  confirmDialog({
+    title: 'Delete note?',
+    message: 'This removes the note from its quarter. If it is the last note there, that quarter disappears.',
+    action: 'Delete',
+    onOk: () => {
+      state.notes = state.notes.filter((item) => item.id !== note.id);
+      session.notes.delete(note.id);
+      const next = notesIn(state.activeSection).slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+      state.activeNoteId = next ? next.id : null;
+      saveState();
+      renderAll({ reveal: true });
+      toast('Note deleted');
+    }
+  });
+}
+
+function confirmDialog(options) {
+  confirmAction = options.onOk;
+  $('confirm-title').textContent = options.title;
+  $('confirm-message').textContent = options.message;
+  $('confirm-ok').textContent = options.action || 'Confirm';
+  $('confirm-modal').dataset.open = 'true';
+}
+
+function closeConfirm() {
+  $('confirm-modal').dataset.open = 'false';
+  confirmAction = null;
+}
+
+function setCleanDesk(on) {
+  if (editorOpen()) commitEditor({ quiet: true });
+  state.cleanDesk = on;
+  if (on) {
+    const current = activeNote();
+    if (!current || current.section === 'personal') {
+      state.activeSection = 'work';
+      const next = notesIn('work').slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+      state.activeNoteId = next ? next.id : null;
+    } else {
+      state.activeSection = 'work';
+    }
+  }
+  saveState();
+  renderAll({ reveal: true });
+  toast(on ? 'Clean Desk is on. Personal notes are concealed.' : 'Clean Desk is off.');
+}
+
+function startPin(flow) {
+  pinFlow = { buffer: '', pin1: '', ...flow };
+  paintPin();
+  $('pin-modal').dataset.open = 'true';
+}
+
+function paintPin() {
+  const titles = {
+    set: 'Create a PIN',
+    confirm: 'Confirm PIN',
+    'unlock-note': 'Unlock note',
+    'unlock-workspace': 'Unlock workspace',
+    verify: 'Enter PIN'
   };
-  appState.notes.unshift(newNote);
-  appState.activeNoteId = newNote.id;
-  if (appState.searchQuery) clearSearch(false);
-  saveState();
-  renderAll({ reveal: true });
-  hideMobileSidebarOnSmallScreens();
-  setTimeout(function () {
-    const input = document.getElementById('note-title-input');
-    if (input) input.focus();
-  }, 50);
+  const messages = {
+    set: 'Choose a 4-digit PIN for locks on this device.',
+    confirm: 'Enter the same 4 digits again.',
+    'unlock-note': 'Enter the PIN to open this note.',
+    'unlock-workspace': 'Enter the PIN to open ' + (pinFlow.section === 'work' ? 'Work' : 'Personal') + '.',
+    verify: 'Enter the current PIN.'
+  };
+  $('pin-title').textContent = titles[pinFlow.purpose] || 'Enter PIN';
+  $('pin-message').textContent = messages[pinFlow.purpose] || 'Enter the 4-digit PIN.';
+  $('pin-dots').querySelectorAll('i').forEach((dot, index) => {
+    dot.classList.toggle('on', index < pinFlow.buffer.length);
+  });
 }
 
-function updateActiveNoteTitle(val) {
-  const note = activeNote();
-  if (!note) return;
-  note.title = val;
-  note.updatedAt = new Date().toISOString();
-  saveState();
-  renderNotesList({ preserveScroll: true });
+function closePin() {
+  pinFlow = null;
+  $('pin-modal').dataset.open = 'false';
 }
 
-function updateActiveNoteBody(val) {
-  const note = activeNote();
-  if (!note) return;
-  note.body = val;
-  note.updatedAt = new Date().toISOString();
-  autosizeBody();
-  saveState();
-  renderNotesList({ preserveScroll: true });
+async function submitPin() {
+  if (!pinFlow || pinBusy) return;
+  pinBusy = true;
+  const entered = pinFlow.buffer;
+  if (pinFlow.purpose === 'set') {
+    pinFlow.pin1 = entered;
+    pinFlow.purpose = 'confirm';
+    pinFlow.buffer = '';
+    pinBusy = false;
+    paintPin();
+    return;
+  }
+  if (pinFlow.purpose === 'confirm') {
+    if (entered !== pinFlow.pin1) {
+      pinFlow.purpose = 'set';
+      pinFlow.buffer = '';
+      pinBusy = false;
+      $('pin-dots').classList.add('shake');
+      setTimeout(() => $('pin-dots').classList.remove('shake'), 350);
+      toast('Those PINs did not match. Try again.');
+      paintPin();
+      return;
+    }
+    state.pinHash = await hashPin(entered);
+    const after = pinFlow.after;
+    closePin();
+    pinBusy = false;
+    saveState();
+    renderChrome();
+    toast('PIN saved');
+    if (after) after();
+    return;
+  }
+  const hashed = await hashPin(entered);
+  if (!state.pinHash || hashed !== state.pinHash) {
+    pinFlow.buffer = '';
+    $('pin-dots').classList.add('shake');
+    setTimeout(() => $('pin-dots').classList.remove('shake'), 350);
+    paintPin();
+    toast('Incorrect PIN');
+    pinBusy = false;
+    return;
+  }
+  if (pinFlow.purpose === 'unlock-note') session.notes.add(pinFlow.noteId);
+  if (pinFlow.purpose === 'unlock-workspace') session.workspaces[pinFlow.section] = true;
+  const after = pinFlow.after;
+  closePin();
+  pinBusy = false;
+  if (after) after();
+  else renderAll();
 }
 
-function updateActiveNoteSection(newSection) {
-  if (newSection !== 'personal' && newSection !== 'work') return;
-  const note = activeNote();
-  if (!note || note.section === newSection) return;
-  note.section = newSection;
-  appState.activeSection = newSection;
-  note.updatedAt = new Date().toISOString();
-  saveState();
-  renderAll({ reveal: true });
-  showToast('Moved to ' + sectionName(newSection));
+function onPinDigit(digit) {
+  if (!pinFlow || pinBusy || pinFlow.buffer.length >= 4) return;
+  pinFlow.buffer += digit;
+  paintPin();
+  if (pinFlow.buffer.length === 4) submitPin();
 }
 
-function updateActiveNoteDate(newDate) {
-  if (!newDate) return;
+function lockOrUnlockNote() {
+  if (editorOpen()) commitEditor({ quiet: true });
   const note = activeNote();
-  if (!note || note.date === newDate) return;
-  note.date = newDate;
-  note.updatedAt = new Date().toISOString();
-  const qInfo = getQuarterInfo(newDate);
-  saveState();
-  renderAll({ reveal: true });
-  showToast('Curated under ' + qInfo.label);
-}
-
-function requestDeleteActiveNote() {
-  const note = activeNote();
-  if (!note) return;
-  const label = (note.title || '').trim() || 'Untitled Note';
-  openConfirmModal(
-    'Delete Note?',
-    'Delete "' + label + '"? If no other notes remain in its quarter, that quarter header will automatically be removed.',
-    function () {
-      const section = note.section;
-      appState.notes = appState.notes.filter(function (item) { return item.id !== note.id; });
-      appState.activeSection = section;
-      const remaining = appState.notes.filter(function (item) { return item.section === section; }).sort(byDateDesc);
-      appState.activeNoteId = remaining.length ? remaining[0].id : null;
+  if (!note || !editorOpen()) return;
+  if (!note.locked) {
+    const apply = () => {
+      note.locked = true;
+      session.notes.delete(note.id);
       saveState();
-      renderAll({ reveal: true });
-      showToast('Note deleted');
-    },
-    'Delete',
-    true
-  );
-}
-
-function resetDemoData() {
-  openConfirmModal(
-    'Reset Demo Workspace?',
-    'This will restore the original Personal and Work sample notes across quarters.',
-    function () {
-      appState.notes = getDefaultSampleNotes();
-      appState.activeSection = 'personal';
-      appState.activeNoteId = appState.notes[0].id;
-      clearSearch(false);
+      renderAll();
+      toast('Note locked');
+    };
+    if (!state.pinHash) startPin({ purpose: 'set', after: apply });
+    else apply();
+    return;
+  }
+  startPin({
+    purpose: 'verify',
+    after: () => {
+      note.locked = false;
+      session.notes.add(note.id);
       saveState();
-      renderAll({ reveal: true });
-      showToast('Sample notes restored');
-    },
-    'Restore',
-    false
-  );
+      renderAll();
+      toast('Lock removed');
+    }
+  });
 }
 
-function clearSearch(shouldRender) {
-  appState.searchQuery = '';
-  const input = document.getElementById('global-search-input');
-  if (input) input.value = '';
-  syncSearchChrome();
-  if (shouldRender !== false) {
-    updateSectionTabsUI();
-    renderNotesList();
+function toggleWorkspaceLock(section, want) {
+  const box = $(section === 'work' ? 'lock-work' : 'lock-personal');
+  if (want) {
+    const apply = () => {
+      state.workspaceLocks[section] = true;
+      session.workspaces[section] = false;
+      if (activeNote() && activeNote().section === section) state.activeNoteId = null;
+      saveState();
+      renderAll();
+      toast((section === 'work' ? 'Work' : 'Personal') + ' locked');
+    };
+    if (!state.pinHash) {
+      box.checked = false;
+      startPin({ purpose: 'set', after: apply });
+      return;
+    }
+    apply();
+    return;
+  }
+  box.checked = true;
+  if (!state.pinHash) {
+    state.workspaceLocks[section] = false;
+    box.checked = false;
+    saveState();
+    return;
+  }
+  startPin({
+    purpose: 'verify',
+    after: () => {
+      state.workspaceLocks[section] = false;
+      session.workspaces[section] = true;
+      saveState();
+      renderAll();
+      toast((section === 'work' ? 'Work' : 'Personal') + ' unlocked');
+    }
+  });
+}
+
+function applyCommand(cmd) {
+  const body = $('note-body');
+  body.focus();
+  if (cmd === 'bold') document.execCommand('bold');
+  if (cmd === 'italic') document.execCommand('italic');
+  if (cmd === 'heading') {
+    const block = document.queryCommandValue('formatBlock');
+    document.execCommand('formatBlock', false, /h1/i.test(block) ? 'P' : 'H1');
+  }
+  if (cmd === 'list') document.execCommand('insertUnorderedList');
+  if (cmd === 'check') {
+    document.execCommand('insertHTML', false, checkList([['List item', false]]));
+  }
+  body.classList.toggle('is-empty', !plainText(body.innerHTML));
+  scheduleSave();
+}
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function addFiles(fileList, forcedType) {
+  const note = activeNote();
+  if (!note || !editorOpen()) return;
+  commitEditor({ quiet: true });
+  for (const file of fileList) {
+    if (file.size > 1500000) {
+      toast(file.name + ' is too large to store in this demo.');
+      continue;
+    }
+    const dataUrl = await readFile(file);
+    const image = /^image\/(png|jpeg|webp)$/.test(file.type);
+    const type = forcedType || (image ? 'image' : 'doc');
+    const safe = type === 'doc' ? safeFileUrl(dataUrl) : safeImageUrl(dataUrl);
+    if (!safe) {
+      toast(file.name + ' is not a supported file.');
+      continue;
+    }
+    note.attachments.push({
+      id: uid('att'),
+      type,
+      name: file.name,
+      size: formatBytes(file.size),
+      dataUrl: safe,
+      ocrText: ''
+    });
+  }
+  note.updatedAt = new Date().toISOString();
+  if (saveState()) {
+    renderAttachments(note);
+    renderList({ preserveScroll: true });
+    toast('Attachment added');
   }
 }
 
-function onSearchInput(event) {
-  appState.searchQuery = event.target.value;
-  syncSearchChrome();
-  updateSectionTabsUI();
-  renderNotesList();
+function attachmentById(note, id) {
+  return note.attachments.find((att) => att.id === id) || null;
 }
 
-function formatBytes(bytes) {
-  if (!bytes) return '0 KB';
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+function downloadAttachment(att) {
+  const href = att.type === 'doc' ? safeFileUrl(att.dataUrl) : safeImageUrl(att.dataUrl);
+  if (!href) return;
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = att.name || 'attachment';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
-function pushAttachment(noteId, partial) {
-  const note = appState.notes.find(function (item) { return item.id === noteId; });
-  if (!note) return;
-  note.attachments = note.attachments || [];
+function openLightbox(att) {
+  const src = safeImageUrl(att.dataUrl);
+  if (!src) return;
+  $('lightbox-img').src = src;
+  $('lightbox-img').alt = att.name;
+  $('lightbox-title').textContent = att.name;
+  $('lightbox').dataset.open = 'true';
+}
+
+function closeLightbox() {
+  $('lightbox').dataset.open = 'false';
+  $('lightbox-img').src = '';
+}
+
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((track) => track.stop());
+    cameraStream = null;
+  }
+}
+
+function setScanFilterButtons() {
+  document.querySelectorAll('#scan-preview [data-filter]').forEach((button) => {
+    button.classList.toggle('is-on', button.dataset.filter === scanFilter);
+  });
+}
+
+function drawScan() {
+  const canvas = $('scanner-canvas');
+  if (!scanImage || !canvas) return;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const scale = Math.min(1, 1100 / scanImage.width);
+  canvas.width = Math.max(1, Math.round(scanImage.width * scale));
+  canvas.height = Math.max(1, Math.round(scanImage.height * scale));
+  ctx.drawImage(scanImage, 0, 0, canvas.width, canvas.height);
+  if (scanFilter === 'original') return;
+  const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = frame.data;
+  for (let i = 0; i < data.length; i += 4) {
+    if (scanFilter === 'bw') {
+      const y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const v = y > 168 ? 250 : 28;
+      data[i] = data[i + 1] = data[i + 2] = v;
+    } else {
+      data[i] = Math.max(0, Math.min(255, (data[i] - 128) * 1.28 + 128));
+      data[i + 1] = Math.max(0, Math.min(255, (data[i + 1] - 128) * 1.28 + 128));
+      data[i + 2] = Math.max(0, Math.min(255, (data[i + 2] - 128) * 1.28 + 128));
+    }
+  }
+  ctx.putImageData(frame, 0, 0);
+}
+
+function showScanPreview() {
+  $('webcam-wrap').classList.add('hidden');
+  $('scan-preview').classList.remove('hidden');
+  $('attach-scan').disabled = false;
+  setScanFilterButtons();
+  drawScan();
+}
+
+function loadScanSource(src, options) {
+  const image = new Image();
+  image.onload = () => {
+    scanImage = image;
+    scanFilter = 'bw';
+    showScanPreview();
+    if (options && options.text) {
+      $('scan-text').value = options.text;
+      $('ocr-status').textContent = 'Sample text is stored for search. Recognize text runs OCR on this page.';
+    } else {
+      $('scan-text').value = '';
+      recognizeScan();
+    }
+  };
+  image.onerror = () => toast('Could not read that image.');
+  image.src = src;
+}
+
+async function recognizeScan() {
+  const token = ++ocrToken;
+  const status = $('ocr-status');
+  if (!window.Tesseract || typeof window.Tesseract.recognize !== 'function') {
+    status.textContent = 'Text recognition is unavailable. You can type the text instead.';
+    return;
+  }
+  status.textContent = 'Reading text…';
+  try {
+    const url = $('scanner-canvas').toDataURL('image/png');
+    const paths = window.FOLIO_TESS || {};
+    const options = {
+      logger: (message) => {
+        if (token !== ocrToken || !message || !message.status) return;
+        if (message.status === 'recognizing text' && message.progress) {
+          status.textContent = 'Reading text… ' + Math.round(message.progress * 100) + '%';
+        }
+      }
+    };
+    if (paths.workerPath) options.workerPath = paths.workerPath;
+    if (paths.corePath) options.corePath = paths.corePath;
+    if (paths.langPath) options.langPath = paths.langPath;
+    const result = await window.Tesseract.recognize(url, 'eng', options);
+    if (token !== ocrToken) return;
+    const text = (result && result.data && result.data.text ? result.data.text : '').trim();
+    if (text) $('scan-text').value = text;
+    status.textContent = text ? 'Text stored for search.' : 'No text found. You can type it in.';
+  } catch (err) {
+    if (token !== ocrToken) return;
+    status.textContent = 'Text recognition failed. You can type the text instead.';
+  }
+}
+
+function openScanner() {
+  if (!activeNote() || !editorOpen()) return;
+  scanImage = null;
+  scanFilter = 'bw';
+  $('scan-name').value = 'Scanned Document';
+  $('scan-text').value = '';
+  $('ocr-status').textContent = '';
+  $('scan-preview').classList.add('hidden');
+  $('webcam-wrap').classList.add('hidden');
+  $('attach-scan').disabled = true;
+  $('scanner-modal').dataset.open = 'true';
+  refreshIcons($('scanner-modal'));
+}
+
+function closeScanner() {
+  ocrToken += 1;
+  stopCamera();
+  $('scanner-modal').dataset.open = 'false';
+}
+
+async function startCamera() {
+  stopCamera();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast('This browser has no camera access.');
+    return;
+  }
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    $('webcam').srcObject = cameraStream;
+    $('webcam-wrap').classList.remove('hidden');
+    $('scan-preview').classList.add('hidden');
+  } catch (err) {
+    toast('Camera permission was blocked.');
+  }
+}
+
+function captureFrame() {
+  const video = $('webcam');
+  if (!video.videoWidth) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  stopCamera();
+  loadScanSource(canvas.toDataURL('image/jpeg', 0.92));
+}
+
+function attachScan() {
+  const note = activeNote();
+  if (!note || !scanImage) return;
+  const canvas = $('scanner-canvas');
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  const name = ($('scan-name').value.trim() || 'Scanned Document').replace(/[^\w .\-()]+/g, '') + '.jpg';
   note.attachments.push({
     id: uid('att'),
-    type: partial.type,
-    name: partial.name || 'Attachment',
-    size: partial.size || '',
-    dataUrl: partial.dataUrl || ''
-  });
-  note.updatedAt = new Date().toISOString();
-  saveState();
-  renderAll();
-}
-
-function handleImageUpload(event) {
-  const files = Array.from(event.target.files || []);
-  const noteId = appState.activeNoteId;
-  event.target.value = '';
-  if (!noteId || !files.length) return;
-
-  files.forEach(function (file) {
-    const reader = new FileReader();
-    reader.onload = function (e) {
-      const img = new Image();
-      img.onload = function () {
-        const maxDim = 1000;
-        let w = img.width || maxDim;
-        let h = img.height || maxDim;
-        if (w > maxDim || h > maxDim) {
-          if (w > h) {
-            h = Math.round((h * maxDim) / w);
-            w = maxDim;
-          } else {
-            w = Math.round((w * maxDim) / h);
-            h = maxDim;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        let dataUrl = '';
-        try {
-          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-        } catch (err) {
-          dataUrl = String(e.target.result || '');
-        }
-        pushAttachment(noteId, {
-          type: 'image',
-          name: file.name,
-          size: formatBytes(file.size),
-          dataUrl: dataUrl
-        });
-        showToast('Photo attached');
-      };
-      img.onerror = function () {
-        showToast('Could not read that image');
-      };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-function handleDocumentUpload(event) {
-  const files = Array.from(event.target.files || []);
-  const noteId = appState.activeNoteId;
-  event.target.value = '';
-  if (!noteId || !files.length) return;
-
-  files.forEach(function (file) {
-    const reader = new FileReader();
-    reader.onload = function (e) {
-      const keepData = file.size <= 1500000;
-      pushAttachment(noteId, {
-        type: 'doc',
-        name: file.name,
-        size: formatBytes(file.size),
-        dataUrl: keepData ? String(e.target.result || '') : ''
-      });
-      showToast(keepData ? 'Attached ' + file.name : file.name + ' is listed, but it is too large to store');
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-function removeAttachment(attId) {
-  const note = activeNote();
-  if (!note) return;
-  note.attachments = (note.attachments || []).filter(function (att) { return att.id !== attId; });
-  note.updatedAt = new Date().toISOString();
-  saveState();
-  renderAll();
-  showToast('Attachment removed');
-}
-
-function setScanFilterButtons(mode) {
-  const ids = {
-    bw: 'filter-bw-btn',
-    color: 'filter-color-btn',
-    original: 'filter-original-btn'
-  };
-  Object.keys(ids).forEach(function (key) {
-    const btn = document.getElementById(ids[key]);
-    if (!btn) return;
-    const selected = key === mode;
-    btn.className = selected
-      ? 'px-2.5 py-1 rounded-md text-xs font-medium bg-white dark:bg-stone-700 shadow-sm text-stone-900 dark:text-stone-100'
-      : 'px-2.5 py-1 rounded-md text-xs font-medium text-stone-600 dark:text-stone-400';
-    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
-  });
-}
-
-function openScannerModal() {
-  if (!appState.activeNoteId) {
-    showToast('Select or create a note first');
-    return;
-  }
-  scannerSourceImage = null;
-  currentScanFilter = 'bw';
-  stopWebcamStream();
-  setOpen('scanner-preview-area', false);
-  document.getElementById('attach-scan-btn').disabled = true;
-  document.getElementById('scan-doc-title').value = 'Scan_' + getTodayISO();
-  setScanFilterButtons('bw');
-  setOpen('scanner-modal', true);
-  refreshIcons(document.getElementById('scanner-modal'));
-}
-
-function closeScannerModal() {
-  stopWebcamStream();
-  setOpen('scanner-modal', false);
-  setOpen('scanner-preview-area', false);
-}
-
-function stopWebcamStream() {
-  if (activeWebcamStream) {
-    activeWebcamStream.getTracks().forEach(function (track) { track.stop(); });
-    activeWebcamStream = null;
-  }
-  const video = document.getElementById('webcam-video');
-  if (video) video.srcObject = null;
-  setOpen('webcam-container', false);
-}
-
-async function startWebcamCapture() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showToast('Camera unavailable — try Upload or Sample Page Scan');
-    return;
-  }
-  try {
-    stopWebcamStream();
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment' }
-    });
-    activeWebcamStream = stream;
-    const video = document.getElementById('webcam-video');
-    video.srcObject = stream;
-    setOpen('webcam-container', true);
-    setOpen('scanner-preview-area', false);
-    refreshIcons(document.getElementById('webcam-container'));
-  } catch (err) {
-    showToast('Camera unavailable — try Upload or Sample Page Scan');
-  }
-}
-
-function captureWebcamFrame() {
-  const video = document.getElementById('webcam-video');
-  if (!video || !video.videoWidth) return;
-  const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = video.videoWidth;
-  tempCanvas.height = video.videoHeight;
-  tempCanvas.getContext('2d').drawImage(video, 0, 0);
-  const img = new Image();
-  img.onload = function () {
-    scannerSourceImage = img;
-    stopWebcamStream();
-    setOpen('scanner-preview-area', true);
-    document.getElementById('attach-scan-btn').disabled = false;
-    applyScanFilter('bw');
-  };
-  img.src = tempCanvas.toDataURL('image/png');
-}
-
-function loadImage(src) {
-  return new Promise(function (resolve, reject) {
-    const img = new Image();
-    img.onload = function () { resolve(img); };
-    img.onerror = function () { reject(new Error('Image failed to load')); };
-    img.src = src;
-  });
-}
-
-function handleScannerImageInput(event) {
-  const file = event.target.files && event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
-  stopWebcamStream();
-  const reader = new FileReader();
-  reader.onload = function (e) {
-    loadImage(e.target.result).then(function (img) {
-      scannerSourceImage = img;
-      const baseName = file.name.replace(/\.[^/.]+$/, '');
-      document.getElementById('scan-doc-title').value = baseName + '_Scan';
-      setOpen('scanner-preview-area', true);
-      document.getElementById('attach-scan-btn').disabled = false;
-      applyScanFilter('bw');
-    }).catch(function () {
-      showToast('Could not read that page');
-    });
-  };
-  reader.readAsDataURL(file);
-}
-
-function generateSimulatedReceiptScan() {
-  stopWebcamStream();
-  const sectionLabel = appState.activeSection === 'work'
-    ? 'WORK EXPENSE & INVOICE MEMO'
-    : 'PERSONAL RECEIPT & WARRANTY';
-  const dataUrl = createSampleGraphicURI('scan', sectionLabel, 'SCANNED ON ' + getTodayISO() + ' • FOLIO SCANNER');
-  loadImage(dataUrl).then(function (img) {
-    scannerSourceImage = img;
-    document.getElementById('scan-doc-title').value = (appState.activeSection === 'work' ? 'Invoice' : 'Receipt') + '_Scan_' + getTodayISO();
-    setOpen('scanner-preview-area', true);
-    document.getElementById('attach-scan-btn').disabled = false;
-    applyScanFilter('bw');
-  }).catch(function () {
-    showToast('Could not build the sample scan');
-  });
-}
-
-function applyScanFilter(mode) {
-  currentScanFilter = mode === 'color' || mode === 'original' ? mode : 'bw';
-  setScanFilterButtons(currentScanFilter);
-  if (!scannerSourceImage) return;
-  const canvas = document.getElementById('scanner-canvas');
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const maxW = 900;
-  let w = scannerSourceImage.width;
-  let h = scannerSourceImage.height;
-  if (!w || !h) return;
-  if (w > maxW) {
-    h = Math.round((h * maxW) / w);
-    w = maxW;
-  }
-  canvas.width = w;
-  canvas.height = h;
-  ctx.drawImage(scannerSourceImage, 0, 0, w, h);
-  if (currentScanFilter === 'original') return;
-
-  let imgData;
-  try {
-    imgData = ctx.getImageData(0, 0, w, h);
-  } catch (err) {
-    return;
-  }
-  const data = imgData.data;
-  if (currentScanFilter === 'bw') {
-    for (let i = 0; i < data.length; i += 4) {
-      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const val = lum > 155 ? 250 : lum < 85 ? 22 : Math.round(((lum - 85) * 228) / 70 + 22);
-      data[i] = val;
-      data[i + 1] = val;
-      data[i + 2] = Math.max(0, val - 3);
-    }
-  } else {
-    const contrast = 1.28;
-    const intercept = 128 * (1 - contrast) + 12;
-    for (let i = 0; i < data.length; i += 4) {
-      data[i] = Math.min(255, Math.max(0, data[i] * contrast + intercept));
-      data[i + 1] = Math.min(255, Math.max(0, data[i + 1] * contrast + intercept));
-      data[i + 2] = Math.min(255, Math.max(0, data[i + 2] * contrast + intercept));
-    }
-  }
-  ctx.putImageData(imgData, 0, 0);
-}
-
-function saveScannedDocumentToNote() {
-  const note = activeNote();
-  const canvas = document.getElementById('scanner-canvas');
-  if (!note || !scannerSourceImage || !canvas || !canvas.width) return;
-  let scannedDataUrl = '';
-  try {
-    scannedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  } catch (err) {
-    showToast('Could not process this scan');
-    return;
-  }
-  const rawTitle = document.getElementById('scan-doc-title').value.trim() || 'Scanned_Document';
-  const finalName = /\.(png|jpe?g)$/i.test(rawTitle) ? rawTitle : rawTitle + '.jpg';
-  pushAttachment(note.id, {
     type: 'scan',
-    name: finalName,
-    size: 'Scanned Page',
-    dataUrl: scannedDataUrl
+    name,
+    size: formatBytes(Math.round((dataUrl.length - 'data:image/jpeg;base64,'.length) * 0.75)),
+    dataUrl,
+    ocrText: $('scan-text').value.trim()
   });
-  closeScannerModal();
-  showToast('Scanned document attached');
-}
-
-function openLightbox(attId) {
-  const note = activeNote();
-  const att = note && (note.attachments || []).find(function (item) { return item.id === attId; });
-  const src = att && safeImageUrl(att.dataUrl);
-  if (!src) return;
-  document.getElementById('lightbox-title').textContent = att.name || 'Preview';
-  const img = document.getElementById('lightbox-img');
-  img.src = src;
-  img.alt = att.name || 'Attachment preview';
-  setOpen('lightbox-modal', true);
-  refreshIcons(document.getElementById('lightbox-modal'));
-}
-
-function closeLightbox(event) {
-  if (event && event.currentTarget && event.target !== event.currentTarget) return;
-  setOpen('lightbox-modal', false);
-}
-
-function openConfirmModal(title, message, onConfirm, confirmLabel, destructive) {
-  document.getElementById('confirm-title').textContent = title;
-  document.getElementById('confirm-message').textContent = message;
-  const btn = document.getElementById('confirm-action-btn');
-  btn.textContent = confirmLabel || 'Delete';
-  btn.className = destructive
-    ? 'px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-500 text-white shadow-sm'
-    : 'px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-stone-800 hover:bg-stone-700 dark:bg-stone-100 dark:hover:bg-white text-stone-50 dark:text-stone-900 shadow-sm';
-  confirmCallback = onConfirm;
-  setOpen('confirm-modal', true);
-}
-
-function closeConfirmModal() {
-  setOpen('confirm-modal', false);
-  confirmCallback = null;
-}
-
-function onConfirmClick() {
-  const callback = confirmCallback;
-  closeConfirmModal();
-  if (typeof callback === 'function') callback();
-}
-
-function toggleMobileSidebar() {
-  document.getElementById('sidebar-panel').classList.toggle('-translate-x-full');
-}
-
-function showMobileSidebar() {
-  document.getElementById('sidebar-panel').classList.remove('-translate-x-full');
-}
-
-function hideMobileSidebarOnSmallScreens() {
-  if (window.innerWidth < 768) {
-    document.getElementById('sidebar-panel').classList.add('-translate-x-full');
+  note.updatedAt = new Date().toISOString();
+  closeScanner();
+  if (saveState()) {
+    renderEditor();
+    renderList({ preserveScroll: true });
+    toast('Scanned document attached');
   }
 }
 
-function syncSidebarForViewport() {
-  if (window.innerWidth >= 768) {
-    document.getElementById('sidebar-panel').classList.remove('-translate-x-full');
-  }
+function syncThemeIcon() {
+  const dark = document.documentElement.classList.contains('dark');
+  $('theme-btn').innerHTML = '<i data-lucide="' + (dark ? 'sun' : 'moon') + '" class="w-5 h-5"></i>';
+  refreshIcons($('theme-btn'));
 }
 
-function showToast(msg) {
-  const banner = document.getElementById('toast-banner');
-  const message = document.getElementById('toast-message');
-  if (!banner || !message) return;
-  message.textContent = msg;
-  banner.classList.remove('translate-y-16', 'opacity-0');
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () {
-    banner.classList.add('translate-y-16', 'opacity-0');
-  }, 2600);
+function toggleTheme() {
+  const dark = !document.documentElement.classList.contains('dark');
+  document.documentElement.classList.toggle('dark', dark);
+  localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#141413' : '#FAF9F6');
+  syncThemeIcon();
 }
 
-function onNotesListClick(event) {
-  const card = event.target.closest('[data-note-id]');
-  if (!card) return;
-  selectNote(card.getAttribute('data-note-id'));
+function syncShortcutHint() {
+  const apple = /Mac|iPhone|iPad/.test(navigator.platform || '') || /Mac/.test(navigator.userAgent);
+  $('search-kbd').textContent = apple ? '⌘K' : 'Ctrl K';
 }
 
-function onNotesListKeydown(event) {
-  const card = event.target.closest('[data-note-id]');
-  if (!card) return;
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    selectNote(card.getAttribute('data-note-id'));
-  }
-}
-
-function onAttachmentsClick(event) {
-  const removeBtn = event.target.closest('[data-remove-attachment]');
-  if (removeBtn) {
-    event.preventDefault();
-    event.stopPropagation();
-    removeAttachment(removeBtn.getAttribute('data-remove-attachment'));
-    return;
-  }
-  const preview = event.target.closest('[data-preview-attachment]');
-  if (preview) openLightbox(preview.getAttribute('data-preview-attachment'));
-}
-
-function onKeydown(event) {
-  if ((event.metaKey || event.ctrlKey) && String(event.key).toLowerCase() === 'k') {
-    event.preventDefault();
-    const input = document.getElementById('global-search-input');
-    if (!input) return;
-    input.focus();
-    input.select();
-    return;
-  }
-  if (event.key !== 'Escape') return;
-  if (isOpen('confirm-modal')) {
-    closeConfirmModal();
-    return;
-  }
-  if (isOpen('lightbox-modal')) {
-    closeLightbox();
-    return;
-  }
-  if (isOpen('scanner-modal')) {
-    closeScannerModal();
-    return;
-  }
-  const search = document.getElementById('global-search-input');
-  if (appState.searchQuery && document.activeElement === search) clearSearch();
+function onSearchInput() {
+  state.searchQuery = $('search-input').value;
+  renderChrome();
+  renderList();
 }
 
 function wireEvents() {
-  document.getElementById('global-search-input').addEventListener('input', onSearchInput);
-  document.getElementById('confirm-action-btn').addEventListener('click', onConfirmClick);
-  document.addEventListener('keydown', onKeydown);
-  window.addEventListener('resize', syncSidebarForViewport);
-  window.addEventListener('pagehide', stopWebcamStream);
-  document.getElementById('notes-list-container').addEventListener('click', onNotesListClick);
-  document.getElementById('notes-list-container').addEventListener('keydown', onNotesListKeydown);
-  document.getElementById('attachments-wrapper').addEventListener('click', onAttachmentsClick);
+  $('search-input').addEventListener('input', onSearchInput);
+  $('clear-search').addEventListener('click', () => {
+    state.searchQuery = '';
+    $('search-input').value = '';
+    renderAll();
+    $('search-input').focus();
+  });
+  $('search-filters').addEventListener('click', (event) => {
+    const pill = event.target.closest('[data-scope]');
+    if (!pill) return;
+    state.searchScope = pill.dataset.scope;
+    renderChrome();
+    renderList();
+  });
+  $('tab-personal').addEventListener('click', () => setSection('personal'));
+  $('tab-work').addEventListener('click', () => setSection('work'));
+  $('new-note-btn').addEventListener('click', createNote);
+  $('notes-scroll').addEventListener('click', (event) => {
+    const card = event.target.closest('.note-card');
+    if (!card) return;
+    openNote(card.dataset.id);
+  });
+  $('back-btn').addEventListener('click', showSidebar);
+  $('mobile-menu-btn').addEventListener('click', () => {
+    $('sidebar').classList.toggle('is-hidden');
+  });
+  $('note-title').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') event.preventDefault();
+  });
+  $('note-title').addEventListener('input', () => {
+    autosizeTitle();
+    scheduleSave();
+  });
+  $('note-body').addEventListener('input', () => {
+    $('note-body').classList.toggle('is-empty', !plainText($('note-body').innerHTML));
+    scheduleSave();
+  });
+  $('note-body').addEventListener('mousedown', (event) => {
+    const box = event.target.closest('.check');
+    if (!box || !$('note-body').contains(box)) return;
+    event.preventDefault();
+    const item = box.closest('li');
+    if (!item) return;
+    item.setAttribute('data-checked', item.getAttribute('data-checked') === 'true' ? 'false' : 'true');
+    scheduleSave();
+  });
+  $('note-body').addEventListener('paste', (event) => {
+    event.preventDefault();
+    const text = (event.clipboardData && event.clipboardData.getData('text/plain')) || '';
+    document.execCommand('insertText', false, text);
+    scheduleSave();
+  });
+  $('note-date').addEventListener('change', () => commitEditor());
+  document.querySelectorAll('[data-cmd]').forEach((button) => {
+    button.addEventListener('click', () => applyCommand(button.dataset.cmd));
+  });
+  $('pin-btn').addEventListener('click', togglePin);
+  $('move-btn').addEventListener('click', moveNote);
+  $('delete-btn').addEventListener('click', deleteNote);
+  $('lock-note-btn').addEventListener('click', lockOrUnlockNote);
+  $('unlock-note-btn').addEventListener('click', () => {
+    const note = activeNote();
+    if (!note) return;
+    if (workspaceLocked(note.section)) {
+      startPin({ purpose: 'unlock-workspace', section: note.section, after: () => openNote(note.id) });
+      return;
+    }
+    startPin({ purpose: 'unlock-note', noteId: note.id, after: () => openNote(note.id) });
+  });
+  $('unlock-workspace-btn').addEventListener('click', () => {
+    startPin({ purpose: 'unlock-workspace', section: state.activeSection, after: () => renderAll({ reveal: true }) });
+  });
+  $('add-photo-btn').addEventListener('click', () => $('photo-input').click());
+  $('add-file-btn').addEventListener('click', () => $('file-input').click());
+  $('photo-input').addEventListener('change', (event) => {
+    addFiles(event.target.files);
+    event.target.value = '';
+  });
+  $('file-input').addEventListener('change', (event) => {
+    addFiles(event.target.files, 'doc');
+    event.target.value = '';
+  });
+  $('attachments').addEventListener('click', (event) => {
+    const note = activeNote();
+    if (!note) return;
+    const preview = event.target.closest('[data-preview]');
+    const download = event.target.closest('[data-download]');
+    const remove = event.target.closest('[data-remove]');
+    if (preview) openLightbox(attachmentById(note, preview.dataset.preview));
+    if (download) downloadAttachment(attachmentById(note, download.dataset.download));
+    if (remove) {
+      note.attachments = note.attachments.filter((att) => att.id !== remove.dataset.remove);
+      note.updatedAt = new Date().toISOString();
+      saveState();
+      renderAttachments(note);
+      renderList({ preserveScroll: true });
+    }
+  });
+  $('attachments').addEventListener('change', (event) => {
+    const field = event.target.closest('[data-ocr]');
+    const note = activeNote();
+    if (!field || !note) return;
+    const att = attachmentById(note, field.dataset.ocr);
+    if (!att) return;
+    att.ocrText = field.value;
+    note.updatedAt = new Date().toISOString();
+    saveState();
+  });
+  $('scan-btn').addEventListener('click', openScanner);
+  $('close-scanner').addEventListener('click', closeScanner);
+  $('cancel-scan').addEventListener('click', closeScanner);
+  $('scan-upload-btn').addEventListener('click', () => $('scan-input').click());
+  $('scan-input').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => loadScanSource(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+  $('scan-camera-btn').addEventListener('click', startCamera);
+  $('capture-btn').addEventListener('click', captureFrame);
+  $('scan-sample-btn').addEventListener('click', () => {
+    stopCamera();
+    loadScanSource(
+      createSampleGraphicURI('scan', 'SAMPLE INVOICE', 'REF FOLIO-204 · PAID'),
+      { text: 'SAMPLE INVOICE\nREF FOLIO-204\nPAID\nVerified scan' }
+    );
+  });
+  $('scan-preview').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-filter]');
+    if (!button) return;
+    scanFilter = button.dataset.filter;
+    setScanFilterButtons();
+    drawScan();
+  });
+  $('ocr-btn').addEventListener('click', recognizeScan);
+  $('attach-scan').addEventListener('click', attachScan);
+  $('close-lightbox').addEventListener('click', closeLightbox);
+  $('lightbox').addEventListener('click', (event) => {
+    if (event.target === $('lightbox')) closeLightbox();
+  });
+  $('confirm-cancel').addEventListener('click', closeConfirm);
+  $('confirm-ok').addEventListener('click', () => {
+    const action = confirmAction;
+    closeConfirm();
+    if (action) action();
+  });
+  $('pin-pad').addEventListener('click', (event) => {
+    const digit = event.target.closest('[data-digit]');
+    if (digit) onPinDigit(digit.dataset.digit);
+  });
+  $('pin-back').addEventListener('click', () => {
+    if (!pinFlow) return;
+    pinFlow.buffer = pinFlow.buffer.slice(0, -1);
+    paintPin();
+  });
+  $('pin-cancel').addEventListener('click', () => {
+    closePin();
+    renderChrome();
+  });
+  $('clean-desk-btn').addEventListener('click', () => setCleanDesk(!state.cleanDesk));
+  $('theme-btn').addEventListener('click', toggleTheme);
+  $('settings-btn').addEventListener('click', () => {
+    renderChrome();
+    $('settings-modal').dataset.open = 'true';
+    refreshIcons($('settings-modal'));
+  });
+  $('close-settings').addEventListener('click', () => { $('settings-modal').dataset.open = 'false'; });
+  $('set-pin-btn').addEventListener('click', () => {
+    $('settings-modal').dataset.open = 'false';
+    if (state.pinHash) startPin({ purpose: 'verify', after: () => startPin({ purpose: 'set' }) });
+    else startPin({ purpose: 'set' });
+  });
+  $('remove-pin-btn').addEventListener('click', () => {
+    $('settings-modal').dataset.open = 'false';
+    startPin({
+      purpose: 'verify',
+      after: () => {
+        state.pinHash = null;
+        state.workspaceLocks = { personal: false, work: false };
+        state.notes.forEach((note) => { note.locked = false; });
+        session.notes.clear();
+        session.workspaces.personal = false;
+        session.workspaces.work = false;
+        saveState();
+        renderAll();
+        toast('PIN removed');
+      }
+    });
+  });
+  $('lock-personal').addEventListener('change', (event) => toggleWorkspaceLock('personal', event.target.checked));
+  $('lock-work').addEventListener('change', (event) => toggleWorkspaceLock('work', event.target.checked));
+  $('reset-demo-btn').addEventListener('click', () => {
+    $('settings-modal').dataset.open = 'false';
+    confirmDialog({
+      title: 'Reset demo data?',
+      message: 'Sample notes replace everything stored in this browser, including locks and the PIN. The theme stays as you set it.',
+      action: 'Restore',
+      onOk: () => {
+        freshSeed();
+        $('search-input').value = '';
+        saveState();
+        renderAll({ reveal: true });
+        showSidebar();
+        toast('Demo notes restored');
+      }
+    });
+  });
+  document.addEventListener('keydown', (event) => {
+    const command = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k';
+    if (command) {
+      event.preventDefault();
+      $('search-input').focus();
+      $('search-input').select();
+      return;
+    }
+    if (event.key !== 'Escape') return;
+    if ($('pin-modal').dataset.open === 'true') { closePin(); renderChrome(); return; }
+    if ($('settings-modal').dataset.open === 'true') { $('settings-modal').dataset.open = 'false'; return; }
+    if ($('confirm-modal').dataset.open === 'true') { closeConfirm(); return; }
+    if ($('lightbox').dataset.open === 'true') { closeLightbox(); return; }
+    if ($('scanner-modal').dataset.open === 'true') { closeScanner(); return; }
+    if (state.searchQuery) {
+      state.searchQuery = '';
+      $('search-input').value = '';
+      renderAll();
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (window.innerWidth >= 768) $('sidebar').classList.remove('is-hidden');
+    else if ($('editor-wrap').dataset.open === 'true' || $('note-gate').dataset.open === 'true') $('sidebar').classList.add('is-hidden');
+  });
+  window.addEventListener('pagehide', stopCamera);
 }
 
 function boot() {
   if (booted) return;
   booted = true;
-  try {
-    initTheme();
-    initSearchShortcutHint();
-    wireEvents();
-    loadState();
-    renderAll({ reveal: true });
-    syncSidebarForViewport();
-  } catch (err) {
-    console.error(err);
-    const container = document.getElementById('notes-list-container');
-    if (container) container.textContent = 'Folio could not start. Reload the page to try again.';
-  }
+  syncShortcutHint();
+  loadState();
+  saveState();
+  wireEvents();
+  renderAll({ reveal: true });
+  refreshIcons(document);
+  syncThemeIcon();
+  if (window.innerWidth < 768) showSidebar();
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-else boot();
+document.addEventListener('DOMContentLoaded', boot);
+if (document.readyState !== 'loading') boot();

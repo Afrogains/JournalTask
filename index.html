@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Folio</title>
+  <meta name="description" content="Folio is a dual-workspace notes app. Personal and Work notes are grouped by calendar quarter." />
+  <meta name="theme-color" content="#FAF9F6" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231C1B19'/%3E%3Cpath d='M10 8.5h9.5A2.5 2.5 0 0 1 22 11v12.5H12.5A2.5 2.5 0 0 0 10 26V8.5z' fill='none' stroke='%23FAF9F6' stroke-width='1.7'/%3E%3Cpath d='M13 13h6M13 16.5h6M13 20h3.5' stroke='%23FAF9F6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('folio_theme_v1');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) document.documentElement.classList.add('dark');
+        else document.documentElement.classList.remove('dark');
+      } catch (e) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'] },
+          colors: {
+            paper: 'var(--paper)',
+            stone: 'var(--stone)',
+            clay: 'var(--clay)',
+            ink: 'var(--ink)',
+            mute: 'var(--mute)',
+            raise: 'var(--raise)'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --paper: #FAF9F6;
+      --stone: #F2F0EC;
+      --clay: #E5E2DC;
+      --ink: #1C1B19;
+      --mute: #6F6A62;
+      --raise: #FFFdf8;
+      color-scheme: light;
+    }
+    html.dark {
+      --paper: #141413;
+      --stone: #1E1E1C;
+      --clay: #2E2E2B;
+      --ink: #F3F2EE;
+      --mute: #A7A49C;
+      --raise: #242422;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: var(--clay); color: var(--ink); }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--mute) 35%, transparent); border-radius: 999px; }
+    button, input, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    #app { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+    #topbar {
+      display: flex; align-items: center; gap: 0.75rem;
+      padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--clay);
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      backdrop-filter: blur(16px);
+    }
+    #search-filters { display: none; gap: 0.4rem; align-items: center; flex-wrap: wrap; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--clay); background: var(--paper); }
+    #search-filters[data-open="true"] { display: flex; }
+    #shell { flex: 1; min-height: 0; display: flex; position: relative; }
+    #sidebar {
+      width: min(100%, 22.5rem); flex: none; display: flex; flex-direction: column; min-height: 0;
+      background: var(--stone); border-right: 1px solid var(--clay);
+    }
+    #workspace { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
+    .scroll { flex: 1; min-height: 0; overflow: auto; }
+    .icon-btn, .tool {
+      width: 2.1rem; height: 2.1rem; border: 0; border-radius: 0.7rem; background: transparent;
+      display: inline-flex; align-items: center; justify-content: center; color: var(--ink); flex: none;
+    }
+    .icon-btn:hover, .tool:hover, .icon-btn[aria-pressed="true"], .tool[aria-pressed="true"] { background: var(--stone); }
+    #search-wrap { flex: 1; min-width: 0; position: relative; }
+    #search-input {
+      width: 100%; height: 2.35rem; border-radius: 0.8rem; border: 1px solid transparent;
+      background: var(--stone); padding: 0 4.5rem 0 2.3rem; outline: none;
+    }
+    #search-input:focus { border-color: var(--clay); background: var(--raise); }
+    #search-icon { position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%); color: var(--mute); pointer-events: none; }
+    #search-kbd {
+      position: absolute; right: 0.55rem; top: 50%; transform: translateY(-50%);
+      font-size: 11px; color: var(--mute); border: 1px solid var(--clay); border-radius: 0.4rem; padding: 0.1rem 0.35rem;
+    }
+    #clear-search { display: none; position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%); }
+    #clear-search[data-open="true"] { display: inline-flex; }
+    .brand { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; letter-spacing: -0.03em; }
+    .seg-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem; padding: 0.2rem; background: color-mix(in srgb, var(--clay) 65%, var(--stone)); border-radius: 0.85rem; }
+    .seg { border: 0; background: transparent; border-radius: 0.7rem; padding: 0.45rem 0.4rem; color: var(--mute); display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
+    .seg.is-on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 1px rgb(28 27 25 / 0.04); }
+    .seg.is-disabled { opacity: 0.45; }
+    .count { font-size: 11px; color: var(--mute); }
+    .quarter-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); padding: 1rem 0.85rem 0.3rem; }
+    .note-card {
+      width: calc(100% - 0.8rem); margin: 0.15rem 0.4rem; text-align: left; border: 1px solid transparent;
+      background: transparent; border-radius: 0.9rem; padding: 0.7rem 0.75rem; display: block; color: inherit;
+    }
+    .note-card:hover { background: color-mix(in srgb, var(--paper) 72%, transparent); }
+    .note-card.is-active { background: var(--paper); border-color: var(--clay); }
+    .note-title { display: block; font-weight: 590; font-size: 0.95rem; letter-spacing: -0.02em; }
+    .note-preview { display: block; margin-top: 0.2rem; color: var(--mute); font-size: 0.8rem; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note-meta { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.4rem; color: var(--mute); font-size: 11px; }
+    .badge { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid var(--clay); border-radius: 999px; padding: 0.08rem 0.4rem; color: var(--mute); }
+    .veiled { filter: blur(7px); user-select: none; }
+    .skeleton { display: block; height: 0.5rem; border-radius: 999px; background: var(--clay); margin-top: 0.45rem; }
+    .skeleton.short { width: 46%; }
+    .pill { border: 1px solid var(--clay); background: transparent; color: var(--ink); border-radius: 999px; padding: 0.28rem 0.7rem; font-size: 12px; }
+    .pill.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    #new-note-btn, .primary, .quiet {
+      border-radius: 0.8rem; padding: 0.55rem 0.8rem; border: 1px solid var(--clay); background: var(--paper); color: var(--ink);
+    }
+    #new-note-btn { margin: 0.6rem; display: flex; align-items: center; justify-content: center; gap: 0.4rem; }
+    .primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .quiet { background: transparent; }
+    #editor-scroll { padding: 1.4rem 1.5rem 3.5rem; }
+    #editor-scroll > * { max-width: 46rem; margin-left: auto; margin-right: auto; }
+    #note-title {
+      width: 100%; border: 0; background: transparent; outline: none; resize: none; overflow: hidden;
+      font-size: clamp(1.6rem, 3vw, 2rem); font-weight: 600; letter-spacing: -0.035em; padding: 0; line-height: 1.2;
+    }
+    #note-body { outline: none; min-height: 14rem; line-height: 1.65; font-size: 1.02rem; padding-top: 0.35rem; }
+    #note-body.is-empty:before { content: 'Start writing…'; color: var(--mute); }
+    #note-body h1 { font-size: 1.45rem; font-weight: 650; letter-spacing: -0.03em; margin: 0.9rem 0 0.35rem; }
+    #note-body h2 { font-size: 1.15rem; font-weight: 620; margin: 0.8rem 0 0.3rem; }
+    #note-body p { margin: 0.35rem 0; }
+    #note-body ul:not(.folio-checks) { list-style: disc; padding-left: 1.25rem; margin: 0.4rem 0; }
+    #note-body ol { padding-left: 1.25rem; margin: 0.4rem 0; }
+    .folio-checks { list-style: none; padding: 0; margin: 0.45rem 0; }
+    .folio-checks li { display: flex; gap: 0.55rem; align-items: flex-start; margin: 0.28rem 0; }
+    .folio-checks .check {
+      width: 1.05rem; height: 1.05rem; margin-top: 0.28rem; border: 1.5px solid var(--ink); border-radius: 0.3rem; flex: none; background: transparent;
+    }
+    .folio-checks li[data-checked="true"] .check { background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
+    .folio-checks li[data-checked="true"] .check-text { color: var(--mute); text-decoration: line-through; }
+    mark { background: color-mix(in srgb, var(--clay) 80%, var(--ink) 10%); color: inherit; border-radius: 0.2rem; padding: 0 0.05rem; }
+    .attach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.75rem; }
+    .shot, .doc-card { border: 1px solid var(--clay); border-radius: 0.9rem; overflow: hidden; background: var(--raise); }
+    .shot img { width: 100%; height: 8.5rem; display: block; }
+    .shot img.contain { object-fit: contain; background: var(--stone); }
+    .shot img.cover { object-fit: cover; }
+    .shot button.zoom { width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: 0; }
+    .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0.5rem 0.6rem 0.65rem; }
+    .file-actions .name { flex: 1 0 100%; font-size: 12px; color: var(--mute); }
+    .doc-list { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.75rem; }
+    .doc-row { display: flex; align-items: center; gap: 0.75rem; border: 1px solid var(--clay); border-radius: 0.9rem; padding: 0.75rem 0.85rem; background: var(--raise); }
+    .doc-copy { flex: 1; min-width: 0; }
+    .doc-name { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .doc-size { font-size: 12px; color: var(--mute); margin-top: 0.1rem; }
+    .mini { border: 0; background: var(--stone); border-radius: 0.55rem; padding: 0.25rem 0.45rem; font-size: 11px; color: var(--ink); }
+    .ocr-box { width: 100%; margin-top: 0.45rem; border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.45rem 0.55rem; font-size: 12px; min-height: 3.2rem; }
+    .gate, .empty-state { flex: 1; display: none; align-items: center; justify-content: center; text-align: center; padding: 2rem; }
+    .gate[data-open="true"], .empty-state[data-open="true"] { display: flex; }
+    #editor-wrap { display: none; flex-direction: column; min-height: 0; flex: 1; }
+    #editor-wrap[data-open="true"] { display: flex; }
+    #workspace-lock { display: none; padding: 2rem 1.25rem; text-align: center; }
+    #workspace-lock[data-open="true"] { display: block; }
+    .overlay { display: none; position: fixed; inset: 0; z-index: 50; background: rgb(20 20 19 / 0.45); align-items: center; justify-content: center; padding: 1rem; }
+    .overlay[data-open="true"] { display: flex; }
+    .sheet { width: min(100%, 34rem); max-height: min(92vh, 48rem); overflow: auto; background: var(--paper); color: var(--ink); border: 1px solid var(--clay); border-radius: 1.1rem; }
+    .sheet.narrow { width: min(100%, 22rem); }
+    .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; }
+    .pad button { height: 3rem; border-radius: 0.8rem; border: 1px solid var(--clay); background: var(--stone); font-size: 1.15rem; }
+    .dots { display: flex; gap: 0.55rem; justify-content: center; margin: 0.8rem 0 1rem; }
+    .dots i { width: 0.7rem; height: 0.7rem; border-radius: 999px; border: 1.5px solid var(--ink); display: block; }
+    .dots i.on { background: var(--ink); }
+    #toast {
+      position: fixed; bottom: 1.1rem; right: 1.1rem; z-index: 70; display: none;
+      background: var(--ink); color: var(--paper); border-radius: 0.8rem; padding: 0.55rem 0.8rem; font-size: 13px;
+    }
+    #toast[data-open="true"] { display: block; }
+    .shake { animation: shake 0.35s linear; }
+    @keyframes shake { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-3px); } }
+    @media (max-width: 767px) {
+      #sidebar { position: absolute; inset: 0; z-index: 30; width: 100%; max-width: none; background: var(--paper); }
+      #sidebar.is-hidden { transform: translateX(-100%); }
+      #back-btn { display: inline-flex; }
+      .brand, #search-kbd { display: none; }
+      #toast { left: 0.75rem; right: 0.75rem; bottom: 4.75rem; }
+    }
+    @media (min-width: 768px) { #back-btn, #mobile-menu-btn { display: none; } }
+    #scanner-canvas { max-width: 100%; height: auto; max-height: 16rem; }
+    .hidden { display: none !important; }
+    #lightbox { color: #F3F2EE; }
+    #lightbox .icon-btn { color: #F3F2EE; }
+    #lightbox .icon-btn:hover { background: rgb(255 255 255 / 0.08); }
+    #lightbox-img { max-height: 78vh; max-width: 100%; border-radius: 0.8rem; background: white; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <button id="mobile-menu-btn" class="icon-btn" type="button" aria-label="Show notes">
+        <i data-lucide="panel-left" class="w-5 h-5"></i>
+      </button>
+      <div class="brand shrink-0">
+        <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M10 8.5h9.5A2.5 2.5 0 0 1 22 11v12.5H12.5A2.5 2.5 0 0 0 10 26V8.5z" fill="none" stroke="var(--paper)" stroke-width="1.7"/><path d="M13 13h6M13 16.5h6M13 20h3.5" stroke="var(--paper)" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="hidden sm:inline">Folio</span>
+      </div>
+      <div id="search-wrap">
+        <i id="search-icon" data-lucide="search" class="w-4 h-4"></i>
+        <input id="search-input" type="search" placeholder="Search notes" autocomplete="off" aria-label="Search Personal and Work" />
+        <span id="search-kbd">Ctrl K</span>
+        <button id="clear-search" class="icon-btn" type="button" aria-label="Clear search"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <button id="clean-desk-btn" class="icon-btn" type="button" aria-pressed="false" title="Clean Desk" aria-label="Clean Desk">
+        <i data-lucide="eye-off" class="w-5 h-5"></i>
+      </button>
+      <button id="theme-btn" class="icon-btn" type="button" aria-label="Toggle color theme">
+        <i data-lucide="moon" class="w-5 h-5"></i>
+      </button>
+      <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">
+        <i data-lucide="settings" class="w-5 h-5"></i>
+      </button>
+    </header>
+    <div id="search-filters" data-open="false" role="toolbar" aria-label="Search filters">
+      <button type="button" class="pill is-on" data-scope="all">All</button>
+      <button type="button" class="pill" data-scope="work">Work</button>
+      <button type="button" class="pill" data-scope="personal">Personal</button>
+      <button type="button" class="pill" data-scope="scans">Has Scans</button>
+    </div>
+    <div id="shell">
+      <aside id="sidebar">
+        <div class="px-3 pt-3 pb-2">
+          <div class="seg-wrap" role="tablist" aria-label="Workspaces">
+            <button type="button" class="seg is-on" id="tab-personal" data-section="personal" role="tab" aria-selected="true">Personal <span class="count" id="count-personal"></span></button>
+            <button type="button" class="seg" id="tab-work" data-section="work" role="tab" aria-selected="false">Work <span class="count" id="count-work"></span></button>
+          </div>
+        </div>
+        <div id="workspace-lock" data-open="false">
+          <i data-lucide="lock" class="w-5 h-5 mx-auto"></i>
+          <p id="workspace-lock-copy" class="mt-3 text-sm">This workspace is locked.</p>
+          <button type="button" id="unlock-workspace-btn" class="primary mt-4">Enter PIN</button>
+        </div>
+        <div id="notes-scroll" class="scroll" aria-live="polite"></div>
+        <button type="button" id="new-note-btn"><i data-lucide="plus" class="w-4 h-4"></i> New Note</button>
+      </aside>
+      <main id="workspace">
+        <div id="empty-state" class="empty-state" data-open="false">
+          <div>
+            <p class="text-lg font-medium">No note selected</p>
+            <p class="text-mute text-sm mt-1">Choose a note, or start a new one in this workspace.</p>
+          </div>
+        </div>
+        <div id="note-gate" class="gate" data-open="false">
+          <div>
+            <i data-lucide="lock" class="w-5 h-5 mx-auto"></i>
+            <p id="gate-title" class="mt-3 font-medium">This note is locked</p>
+            <p id="gate-copy" class="text-mute text-sm mt-1">Enter the PIN to read it on this device.</p>
+            <button type="button" id="unlock-note-btn" class="primary mt-4">Enter PIN</button>
+          </div>
+        </div>
+        <div id="editor-wrap" data-open="false">
+          <div class="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-clay">
+            <button type="button" id="back-btn" class="tool" aria-label="Back to notes"><i data-lucide="chevron-left" class="w-5 h-5"></i></button>
+            <button type="button" class="tool" data-cmd="bold" title="Bold" aria-label="Bold"><i data-lucide="bold" class="w-4 h-4"></i></button>
+            <button type="button" class="tool" data-cmd="italic" title="Italic" aria-label="Italic"><i data-lucide="italic" class="w-4 h-4"></i></button>
+            <button type="button" class="tool" data-cmd="heading" title="Heading" aria-label="Heading"><i data-lucide="heading-1" class="w-4 h-4"></i></button>
+            <button type="button" class="tool" data-cmd="list" title="Bullet list" aria-label="Bullet list"><i data-lucide="list" class="w-4 h-4"></i></button>
+            <button type="button" class="tool" data-cmd="check" title="Checklist" aria-label="Checklist"><i data-lucide="list-checks" class="w-4 h-4"></i></button>
+            <span class="flex-1"></span>
+            <button type="button" id="pin-btn" class="tool" title="Pin in this quarter" aria-label="Pin in this quarter" aria-pressed="false"><i data-lucide="pin" class="w-4 h-4"></i></button>
+            <button type="button" id="lock-note-btn" class="tool" title="Lock note" aria-label="Lock note"><i data-lucide="lock" class="w-4 h-4"></i></button>
+            <button type="button" id="move-btn" class="quiet text-xs">Move to Work</button>
+            <button type="button" id="delete-btn" class="tool" title="Delete note" aria-label="Delete note"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+          </div>
+          <div id="editor-scroll" class="scroll">
+            <textarea id="note-title" rows="1" placeholder="Title" aria-label="Note title"></textarea>
+            <div class="flex flex-wrap items-center gap-3 mt-2 mb-3 text-sm text-mute">
+              <label class="flex items-center gap-2">Date <input id="note-date" type="date" class="bg-transparent" aria-label="Note date" /></label>
+              <span id="quarter-label"></span>
+              <span id="save-status">Saved</span>
+            </div>
+            <div id="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note body" spellcheck="true"></div>
+            <div class="mt-8">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <h2 class="text-sm font-medium">Attachments</h2>
+                <div class="flex gap-2">
+                  <button type="button" id="add-photo-btn" class="quiet text-xs">Photo</button>
+                  <button type="button" id="add-file-btn" class="quiet text-xs">File</button>
+                  <button type="button" id="scan-btn" class="quiet text-xs">Scan Document</button>
+                </div>
+              </div>
+              <div id="attachments"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <input id="photo-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+  <input id="file-input" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
+  <input id="scan-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+
+  <div id="scanner-modal" class="overlay" data-open="false" role="dialog" aria-modal="true" aria-labelledby="scanner-title">
+    <div class="sheet p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="scanner-title" class="font-semibold">Scan document</h3>
+        <button type="button" id="close-scanner" class="icon-btn" aria-label="Close scanner"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="flex flex-wrap gap-2 mb-3">
+        <button type="button" id="scan-upload-btn" class="quiet text-xs">Upload image</button>
+        <button type="button" id="scan-camera-btn" class="quiet text-xs">Use camera</button>
+        <button type="button" id="scan-sample-btn" class="quiet text-xs">Sample page</button>
+      </div>
+      <div id="webcam-wrap" class="relative hidden">
+        <video id="webcam" class="w-full rounded-xl bg-stone" autoplay muted playsinline></video>
+        <button type="button" id="capture-btn" class="primary text-xs absolute bottom-3 right-3">Capture page</button>
+      </div>
+      <div id="scan-preview" class="hidden">
+        <div class="flex flex-wrap gap-2 mb-2" role="toolbar" aria-label="Scan filter">
+          <button type="button" class="pill is-on" data-filter="bw">Crisp black and white</button>
+          <button type="button" class="pill" data-filter="color">Enhanced color</button>
+          <button type="button" class="pill" data-filter="original">Original</button>
+        </div>
+        <div class="rounded-xl border border-clay bg-stone flex justify-center">
+          <canvas id="scanner-canvas"></canvas>
+        </div>
+        <label class="block text-xs text-mute mt-3 mb-1" for="scan-name">Document title</label>
+        <input id="scan-name" class="w-full rounded-xl border border-clay bg-raise px-3 py-2 text-sm outline-none" value="Scanned Document" />
+        <div class="flex items-center justify-between mt-3 mb-1">
+          <label class="text-xs text-mute" for="scan-text">Recognized text</label>
+          <button type="button" id="ocr-btn" class="mini">Recognize text</button>
+        </div>
+        <textarea id="scan-text" class="ocr-box" rows="4" placeholder="Text from this page is stored so search can find it."></textarea>
+        <p id="ocr-status" class="text-xs text-mute mt-1"></p>
+      </div>
+      <div class="flex justify-end gap-2 mt-4">
+        <button type="button" id="cancel-scan" class="quiet text-xs">Cancel</button>
+        <button type="button" id="attach-scan" class="primary text-xs" disabled>Attach to note</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lightbox" class="overlay" data-open="false" role="dialog" aria-modal="true" aria-label="Image preview">
+    <div class="w-full max-w-4xl flex flex-col gap-3">
+      <div class="flex items-center justify-between text-[var(--paper)]">
+        <span id="lightbox-title">Preview</span>
+        <button type="button" id="close-lightbox" class="icon-btn" aria-label="Close preview"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <img id="lightbox-img" alt="" />
+    </div>
+  </div>
+
+  <div id="confirm-modal" class="overlay" data-open="false" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="sheet narrow p-5">
+      <h3 id="confirm-title" class="font-semibold">Delete note?</h3>
+      <p id="confirm-message" class="text-sm text-mute mt-2"></p>
+      <div class="flex justify-end gap-2 mt-4">
+        <button type="button" id="confirm-cancel" class="quiet text-xs">Cancel</button>
+        <button type="button" id="confirm-ok" class="primary text-xs">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pin-modal" class="overlay" data-open="false" role="dialog" aria-modal="true" aria-labelledby="pin-title">
+    <div class="sheet narrow p-5">
+      <h3 id="pin-title" class="font-semibold text-center">Enter PIN</h3>
+      <p id="pin-message" class="text-sm text-mute text-center mt-2">Enter the 4-digit PIN.</p>
+      <div id="pin-dots" class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="pad" id="pin-pad">
+        <button type="button" data-digit="1">1</button><button type="button" data-digit="2">2</button><button type="button" data-digit="3">3</button>
+        <button type="button" data-digit="4">4</button><button type="button" data-digit="5">5</button><button type="button" data-digit="6">6</button>
+        <button type="button" data-digit="7">7</button><button type="button" data-digit="8">8</button><button type="button" data-digit="9">9</button>
+        <button type="button" id="pin-cancel">Cancel</button><button type="button" data-digit="0">0</button><button type="button" id="pin-back" aria-label="Delete digit">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings-modal" class="overlay" data-open="false" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet narrow p-5">
+      <div class="flex items-center justify-between">
+        <h3 id="settings-title" class="font-semibold">Settings</h3>
+        <button type="button" id="close-settings" class="icon-btn" aria-label="Close settings"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <section class="mt-4 space-y-2">
+        <h4 class="text-sm font-medium">Privacy PIN</h4>
+        <p id="pin-status" class="text-sm text-mute">No PIN yet. Set one to lock a note or a workspace.</p>
+        <div class="flex gap-2">
+          <button type="button" id="set-pin-btn" class="quiet text-xs">Set PIN</button>
+          <button type="button" id="remove-pin-btn" class="quiet text-xs">Remove PIN</button>
+        </div>
+      </section>
+      <section class="mt-5 space-y-2">
+        <h4 class="text-sm font-medium">Workspace locks</h4>
+        <label class="flex items-center gap-2 text-sm"><input id="lock-personal" type="checkbox" /> Lock Personal</label>
+        <label class="flex items-center gap-2 text-sm"><input id="lock-work" type="checkbox" /> Lock Work</label>
+      </section>
+      <section class="mt-5">
+        <h4 class="text-sm font-medium">Demo</h4>
+        <p class="text-sm text-mute mt-1">Restores the sample notes and clears locks, pins, and the PIN. The theme stays as you set it.</p>
+        <button type="button" id="reset-demo-btn" class="quiet text-xs mt-2">Reset Demo Data</button>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+    <div id="class-safelist" class="hidden w-3 h-3 w-4 h-4 w-5 h-5 flex flex-wrap items-center gap-1 gap-2 gap-3 px-3 px-4 py-2 py-8 mt-1 mt-2 mt-3 mt-4 mb-1 mb-2 mb-3 text-xs text-sm text-mute font-medium font-semibold border-b border-clay rounded-xl absolute bottom-3 right-3 mx-auto space-y-2 shrink-0 sm:inline min-w-0 truncate flex-1" aria-hidden="true"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

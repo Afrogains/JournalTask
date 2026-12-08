@@ -83,7 +83,7 @@
     #search-filters[data-open="true"] { display: flex; }
     #shell { flex: 1; min-height: 0; display: flex; position: relative; }
     #sidebar {
-      width: min(100%, 22.5rem); flex: none; display: flex; flex-direction: column; min-height: 0;
+      width: min(100%, 24rem); flex: none; display: flex; flex-direction: column; min-height: 0;
       background: var(--stone); border-right: 1px solid var(--clay);
     }
     #workspace { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
@@ -107,21 +107,35 @@
     #clear-search { display: none; position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%); }
     #clear-search[data-open="true"] { display: inline-flex; }
     .brand { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; letter-spacing: -0.03em; }
-    .seg-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem; padding: 0.2rem; background: color-mix(in srgb, var(--clay) 65%, var(--stone)); border-radius: 0.85rem; }
-    .seg { border: 0; background: transparent; border-radius: 0.7rem; padding: 0.45rem 0.4rem; color: var(--mute); display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
-    .seg.is-on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 1px rgb(28 27 25 / 0.04); }
-    .seg.is-disabled { opacity: 0.45; }
-    .count { font-size: 11px; color: var(--mute); }
-    .quarter-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); padding: 1rem 0.85rem 0.3rem; }
-    .note-card {
-      width: calc(100% - 0.8rem); margin: 0.15rem 0.4rem; text-align: left; border: 1px solid transparent;
-      background: transparent; border-radius: 0.9rem; padding: 0.7rem 0.75rem; display: block; color: inherit;
+    .count { font-size: 11px; color: var(--mute); font-weight: 500; }
+    .pane-section + .pane-section { border-top: 1px solid var(--clay); margin-top: 0.45rem; padding-top: 0.2rem; }
+    .ws-head, .quarter-row, .note-row, .pane-unlock { font: inherit; color: inherit; }
+    .ws-head {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 0.85rem 0.95rem 0.2rem; border: 0; background: transparent; text-align: left;
+      font-size: 0.95rem; font-weight: 640; letter-spacing: -0.03em;
     }
-    .note-card:hover { background: color-mix(in srgb, var(--paper) 72%, transparent); }
-    .note-card.is-active { background: var(--paper); border-color: var(--clay); }
-    .note-title { display: block; font-weight: 590; font-size: 0.95rem; letter-spacing: -0.02em; }
-    .note-preview { display: block; margin-top: 0.2rem; color: var(--mute); font-size: 0.8rem; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .note-meta { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.4rem; color: var(--mute); font-size: 11px; }
+    .ws-head.is-on { color: var(--ink); }
+    .ws-head.is-disabled { opacity: 0.55; }
+    .quarter-row {
+      width: calc(100% - 0.7rem); margin: 0.15rem 0.35rem 0; display: flex; align-items: center; justify-content: space-between;
+      border: 0; background: transparent; text-align: left; border-radius: 0.5rem;
+      padding: 0.32rem 0.55rem; color: var(--mute); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    .quarter-row:hover, .quarter-row.is-on { background: color-mix(in srgb, var(--paper) 78%, transparent); color: var(--ink); }
+    .quarter-summary {
+      margin: 0.05rem 1rem 0.45rem 1.05rem; color: var(--mute); font-size: 12px; line-height: 1.35;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .note-row {
+      width: calc(100% - 1.1rem); margin: 0 0.4rem 0.1rem 0.7rem; display: flex; align-items: center; gap: 0.35rem;
+      text-align: left; border: 0; background: transparent; border-radius: 0.55rem; padding: 0.38rem 0.5rem; color: inherit;
+    }
+    .note-row:hover { background: color-mix(in srgb, var(--paper) 65%, transparent); }
+    .note-row.is-active { background: var(--paper); }
+    .note-row .note-title { flex: 1; min-width: 0; font-size: 0.86rem; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note-row .note-day { flex: none; font-size: 11px; color: var(--mute); }
+    .pane-unlock { margin: 0.15rem 0.9rem 0.7rem; }
     .badge { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid var(--clay); border-radius: 999px; padding: 0.08rem 0.4rem; color: var(--mute); }
     .veiled { filter: blur(7px); user-select: none; }
     .skeleton { display: block; height: 0.5rem; border-radius: 999px; background: var(--clay); margin-top: 0.45rem; }
@@ -155,21 +169,27 @@
     .folio-checks li[data-checked="true"] .check { background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
     .folio-checks li[data-checked="true"] .check-text { color: var(--mute); text-decoration: line-through; }
     mark { background: color-mix(in srgb, var(--clay) 80%, var(--ink) 10%); color: inherit; border-radius: 0.2rem; padding: 0 0.05rem; }
-    .attach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.75rem; }
-    .shot, .doc-card { border: 1px solid var(--clay); border-radius: 0.9rem; overflow: hidden; background: var(--raise); }
-    .shot img { width: 100%; height: 8.5rem; display: block; }
-    .shot img.contain { object-fit: contain; background: var(--stone); }
-    .shot img.cover { object-fit: cover; }
-    .shot button.zoom { width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: 0; }
-    .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0.5rem 0.6rem 0.65rem; }
-    .file-actions .name { flex: 1 0 100%; font-size: 12px; color: var(--mute); }
-    .doc-list { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.75rem; }
-    .doc-row { display: flex; align-items: center; gap: 0.75rem; border: 1px solid var(--clay); border-radius: 0.9rem; padding: 0.75rem 0.85rem; background: var(--raise); }
-    .doc-copy { flex: 1; min-width: 0; }
-    .doc-name { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .doc-size { font-size: 12px; color: var(--mute); margin-top: 0.1rem; }
-    .mini { border: 0; background: var(--stone); border-radius: 0.55rem; padding: 0.25rem 0.45rem; font-size: 11px; color: var(--ink); }
-    .ocr-box { width: 100%; margin-top: 0.45rem; border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.45rem 0.55rem; font-size: 12px; min-height: 3.2rem; }
+    .attach-list { display: flex; flex-direction: column; gap: 0.3rem; }
+    .attach-row {
+      display: flex; align-items: center; gap: 0.5rem; min-height: 2.55rem;
+      border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.22rem 0.25rem 0.22rem 0.22rem;
+    }
+    .attach-thumb, .attach-icon {
+      width: 2.05rem; height: 2.05rem; border-radius: 0.45rem; overflow: hidden; flex: none;
+      border: 1px solid var(--clay); background: var(--stone); display: inline-flex; align-items: center; justify-content: center; padding: 0;
+    }
+    .attach-thumb img { width: 100%; height: 100%; display: block; }
+    .attach-thumb img.contain { object-fit: contain; }
+    .attach-thumb img.cover { object-fit: cover; }
+    .attach-copy { flex: 1; min-width: 0; }
+    .attach-name { font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .attach-name .attach-sub { display: inline; margin-left: 0.35rem; }
+    .attach-sub, .ocr-line {
+      display: block; width: 100%; border: 0; background: transparent; padding: 0; margin: 0;
+      font-size: 11px; line-height: 1.3; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ocr-line:focus { color: var(--ink); outline: none; }
+    .attach-act { width: 1.65rem; height: 1.65rem; border-radius: 0.45rem; }
     .gate, .empty-state { flex: 1; display: none; align-items: center; justify-content: center; text-align: center; padding: 2rem; }
     .gate[data-open="true"], .empty-state[data-open="true"] { display: flex; }
     #editor-wrap { display: none; flex-direction: column; min-height: 0; flex: 1; }
@@ -241,18 +261,7 @@
       <button type="button" class="pill" data-scope="scans">Has Scans</button>
     </div>
     <div id="shell">
-      <aside id="sidebar">
-        <div class="px-3 pt-3 pb-2">
-          <div class="seg-wrap" role="tablist" aria-label="Workspaces">
-            <button type="button" class="seg is-on" id="tab-personal" data-section="personal" role="tab" aria-selected="true">Personal <span class="count" id="count-personal"></span></button>
-            <button type="button" class="seg" id="tab-work" data-section="work" role="tab" aria-selected="false">Work <span class="count" id="count-work"></span></button>
-          </div>
-        </div>
-        <div id="workspace-lock" data-open="false">
-          <i data-lucide="lock" class="w-5 h-5 mx-auto"></i>
-          <p id="workspace-lock-copy" class="mt-3 text-sm">This workspace is locked.</p>
-          <button type="button" id="unlock-workspace-btn" class="primary mt-4">Enter PIN</button>
-        </div>
+      <aside id="sidebar" aria-label="Personal and Work">
         <div id="notes-scroll" class="scroll" aria-live="polite"></div>
         <button type="button" id="new-note-btn"><i data-lucide="plus" class="w-4 h-4"></i> New Note</button>
       </aside>
@@ -293,9 +302,9 @@
               <span id="save-status">Saved</span>
             </div>
             <div id="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note body" spellcheck="true"></div>
-            <div class="mt-8">
-              <div class="flex items-center justify-between gap-2 mb-3">
-                <h2 class="text-sm font-medium">Attachments</h2>
+            <div class="mt-6">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <h2 class="text-xs font-medium text-mute">Attachments</h2>
                 <div class="flex gap-2">
                   <button type="button" id="add-photo-btn" class="quiet text-xs">Photo</button>
                   <button type="button" id="add-file-btn" class="quiet text-xs">File</button>

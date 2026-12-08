@@ -107,35 +107,51 @@
     #clear-search { display: none; position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%); }
     #clear-search[data-open="true"] { display: inline-flex; }
     .brand { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; letter-spacing: -0.03em; }
-    .count { font-size: 11px; color: var(--mute); font-weight: 500; }
-    .pane-section + .pane-section { border-top: 1px solid var(--clay); margin-top: 0.45rem; padding-top: 0.2rem; }
-    .ws-head, .quarter-row, .note-row, .pane-unlock { font: inherit; color: inherit; }
-    .ws-head {
-      width: 100%; display: flex; align-items: center; justify-content: space-between;
-      padding: 0.85rem 0.95rem 0.2rem; border: 0; background: transparent; text-align: left;
+    .count { font-size: 11px; color: var(--mute); font-weight: 500; font-variant-numeric: tabular-nums; }
+    #notes-scroll { padding: 0.15rem 0 0.7rem; }
+    .desk {
+      margin: 0.55rem 0.55rem 0; background: var(--paper); border: 1px solid var(--clay); border-radius: 0.95rem; overflow: hidden;
+    }
+    .desk-work { background: var(--raise); }
+    .desk-head, .quarter-row, .note-row, .pane-unlock { font: inherit; color: inherit; }
+    .desk-head {
+      position: sticky; top: 0; z-index: 2; width: 100%; display: flex; align-items: center; gap: 0.5rem;
+      padding: 0.72rem 0.75rem 0.4rem; border: 0; background: inherit; text-align: left;
       font-size: 0.95rem; font-weight: 640; letter-spacing: -0.03em;
     }
-    .ws-head.is-on { color: var(--ink); }
-    .ws-head.is-disabled { opacity: 0.55; }
+    .desk-head.is-disabled { opacity: 0.6; }
+    .desk-mark { width: 0.42rem; height: 0.42rem; border-radius: 999px; background: var(--ink); flex: none; }
+    .desk-work .desk-mark { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink); }
+    .desk-head .count { margin-left: auto; }
+    .desk-note { margin: 0; padding: 0.1rem 0.8rem 0.8rem; color: var(--mute); font-size: 12.5px; line-height: 1.4; }
+    .quarter { padding: 0 0.35rem 0.3rem; }
     .quarter-row {
-      width: calc(100% - 0.7rem); margin: 0.15rem 0.35rem 0; display: flex; align-items: center; justify-content: space-between;
-      border: 0; background: transparent; text-align: left; border-radius: 0.5rem;
-      padding: 0.32rem 0.55rem; color: var(--mute); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+      width: 100%; display: flex; align-items: baseline; gap: 0.35rem;
+      border: 0; background: transparent; text-align: left; border-radius: 0.45rem;
+      padding: 0.28rem 0.4rem 0.12rem; color: var(--mute); font-size: 12px;
     }
-    .quarter-row:hover, .quarter-row.is-on { background: color-mix(in srgb, var(--paper) 78%, transparent); color: var(--ink); }
-    .quarter-summary {
-      margin: 0.05rem 1rem 0.45rem 1.05rem; color: var(--mute); font-size: 12px; line-height: 1.35;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    }
+    .quarter-row:hover { color: var(--ink); }
+    .quarter-row .q-name { color: var(--ink); font-weight: 620; letter-spacing: -0.02em; }
+    .quarter-row .count { margin-left: auto; }
     .note-row {
-      width: calc(100% - 1.1rem); margin: 0 0.4rem 0.1rem 0.7rem; display: flex; align-items: center; gap: 0.35rem;
-      text-align: left; border: 0; background: transparent; border-radius: 0.55rem; padding: 0.38rem 0.5rem; color: inherit;
+      width: 100%; display: flex; align-items: flex-start; gap: 0.45rem;
+      text-align: left; border: 0; background: transparent; border-radius: 0.65rem;
+      padding: 0.38rem 0.42rem 0.42rem; color: inherit; margin-bottom: 0.08rem;
     }
-    .note-row:hover { background: color-mix(in srgb, var(--paper) 65%, transparent); }
-    .note-row.is-active { background: var(--paper); }
-    .note-row .note-title { flex: 1; min-width: 0; font-size: 0.86rem; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .note-row .note-day { flex: none; font-size: 11px; color: var(--mute); }
-    .pane-unlock { margin: 0.15rem 0.9rem 0.7rem; }
+    .note-row:hover { background: color-mix(in srgb, var(--stone) 72%, transparent); }
+    .note-row.is-active { background: var(--stone); box-shadow: inset 2px 0 0 var(--ink); }
+    .note-main { flex: 1; min-width: 0; }
+    .note-title { display: flex; align-items: center; gap: 0.28rem; min-width: 0; font-size: 0.84rem; font-weight: 560; }
+    .note-title svg { color: var(--mute); flex: none; }
+    .note-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note-excerpt, .note-meta { display: block; margin-top: 0.12rem; font-size: 12px; line-height: 1.3; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note-meta { display: flex; gap: 0.28rem; align-items: center; }
+    .note-day { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 0.12rem; font-size: 11px; color: var(--mute); padding-top: 0.12rem; }
+    .note-kind { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; }
+    .pane-unlock { margin: 0 0.7rem 0.75rem; }
+    .search-list { padding: 0.45rem 0.5rem 0.2rem; display: flex; flex-direction: column; gap: 0.28rem; }
+    .search-list .note-row { background: var(--paper); border: 1px solid var(--clay); margin: 0; }
+    .search-list .note-row.is-active { background: var(--raise); }
     .badge { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid var(--clay); border-radius: 999px; padding: 0.08rem 0.4rem; color: var(--mute); }
     .veiled { filter: blur(7px); user-select: none; }
     .skeleton { display: block; height: 0.5rem; border-radius: 999px; background: var(--clay); margin-top: 0.45rem; }
@@ -214,6 +230,8 @@
     @keyframes shake { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-3px); } }
     @media (max-width: 767px) {
       #sidebar { position: absolute; inset: 0; z-index: 30; width: 100%; max-width: none; background: var(--paper); }
+      .desk, .desk-work, .desk-head { background: var(--stone); }
+      .note-row.is-active { background: var(--paper); }
       #sidebar.is-hidden { transform: translateX(-100%); }
       #back-btn { display: inline-flex; }
       .brand, #search-kbd { display: none; }
@@ -263,7 +281,7 @@
     <div id="shell">
       <aside id="sidebar" aria-label="Personal and Work">
         <div id="notes-scroll" class="scroll" aria-live="polite"></div>
-        <button type="button" id="new-note-btn"><i data-lucide="plus" class="w-4 h-4"></i> New Note</button>
+        <button type="button" id="new-note-btn"><i data-lucide="plus" class="w-4 h-4"></i> <span id="new-note-label">New Note</span></button>
       </aside>
       <main id="workspace">
         <div id="empty-state" class="empty-state" data-open="false">

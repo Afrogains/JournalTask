@@ -556,6 +556,7 @@ function renderChrome() {
   });
   const lockedHere = workspaceLocked(state.activeSection) && !searching;
   $('new-note-btn').style.display = lockedHere || searching ? 'none' : '';
+  $('new-note-label').textContent = 'New ' + (state.activeSection === 'work' ? 'Work' : 'Personal') + ' note';
   $('lock-personal').checked = !!state.workspaceLocks.personal;
   $('lock-work').checked = !!state.workspaceLocks.work;
   $('pin-status').textContent = state.pinHash
@@ -570,49 +571,92 @@ function noteLabel(note) {
   return note.title.trim() || 'Untitled';
 }
 
+function noteExcerpt(note) {
+  if (noteConcealed(note) || noteLocked(note)) return '';
+  const holder = document.createElement('div');
+  holder.innerHTML = sanitizeHtml(note.bodyHtml);
+  const bits = [];
+  holder.querySelectorAll('p, li, h1, h2, h3').forEach((el) => {
+    const line = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (line) bits.push(line);
+  });
+  const text = bits.join(' ') || plainText(note.bodyHtml);
+  if (text.length <= 84) return text;
+  const cut = text.slice(0, 84);
+  const space = cut.lastIndexOf(' ');
+  let trimmed = (space > 36 ? cut.slice(0, space) : cut).trim();
+  for (let i = 0; i < 3; i += 1) {
+    const next = trimmed.replace(/[,:;]\s*$/, '').replace(/\b(and|the|a|an|or|of|to|for|has|with|in|on|is)\s*$/i, '').trim();
+    if (next === trimmed) break;
+    trimmed = next;
+  }
+  if (/[.!?]$/.test(trimmed)) trimmed = trimmed.slice(0, -1);
+  return trimmed + '…';
+}
+
+function noteKind(note) {
+  if (note.locked || noteConcealed(note) || !note.attachments.length) return '';
+  if (hasScan(note)) return 'Scan';
+  if (note.attachments.some((att) => att.type === 'image')) return 'Photo';
+  return 'File';
+}
+
+function attachmentMatch(note, query) {
+  const q = query.trim().toLowerCase();
+  if (!q || noteConcealed(note) || noteLocked(note)) return false;
+  const visible = (note.title + ' ' + plainText(note.bodyHtml) + ' ' + quarterInfo(note.date).label).toLowerCase();
+  if (visible.includes(q)) return false;
+  return note.attachments.some((att) => (att.name + ' ' + (att.ocrText || '')).toLowerCase().includes(q));
+}
+
 function noteRow(note, query) {
   const active = note.id === state.activeNoteId ? ' is-active' : '';
   if (noteConcealed(note)) {
-    return '<button type="button" class="note-row is-concealed' + active + '" data-id="' + note.id + '"><span class="note-title">Personal</span><span class="note-day">Concealed</span></button>';
+    return '<button type="button" class="note-row is-concealed' + active + '" data-id="' + note.id + '"><span class="note-main"><span class="note-title"><span class="note-name">Personal</span></span><span class="note-excerpt">Concealed</span></span></button>';
   }
   const locked = noteLocked(note);
-  const pin = note.pinnedAt ? '<i data-lucide="pin" class="w-3 h-3"></i>' : '';
-  const lock = note.locked ? '<i data-lucide="lock" class="w-3 h-3"></i>' : '';
-  const extra = query
-    ? '<span class="badge">' + (note.section === 'work' ? 'Work' : 'Personal') + '</span><span class="badge">' + escapeHTML(quarterInfo(note.date).label) + '</span>'
-    : '<span class="note-day">' + escapeHTML(formatDay(note.date)) + '</span>';
-  return '<button type="button" class="note-row' + active + '" data-id="' + note.id + '">' +
-    pin + lock +
-    '<span class="note-title">' + highlight(noteLabel(note), locked ? '' : query) + '</span>' +
-    extra + '</button>';
+  const marks = (note.pinnedAt ? '<i data-lucide="pin" class="w-3 h-3"></i>' : '') +
+    (note.locked ? '<i data-lucide="lock" class="w-3 h-3"></i>' : '');
+  const title = '<span class="note-title">' + marks + '<span class="note-name">' + highlight(noteLabel(note), locked ? '' : query) + '</span></span>';
+  let sub = '';
+  if (locked) sub = '<span class="note-excerpt">Enter the PIN to read this note.</span>';
+  else {
+    const excerpt = noteExcerpt(note);
+    if (excerpt) sub += '<span class="note-excerpt">' + highlight(excerpt, query) + '</span>';
+    if (query && attachmentMatch(note, query)) sub += '<span class="note-excerpt">Matched in an attachment</span>';
+  }
+  if (query) {
+    sub += '<span class="note-meta"><span class="badge">' + (note.section === 'work' ? 'Work' : 'Personal') + '</span><span class="badge">' + escapeHTML(quarterInfo(note.date).label) + '</span></span>';
+  }
+  const kind = noteKind(note);
+  const day = '<span class="note-day">' + (kind ? '<span class="note-kind">' + kind + '</span>' : '') + escapeHTML(formatDay(note.date)) + '</span>';
+  return '<button type="button" class="note-row' + active + '" data-id="' + note.id + '"><span class="note-main">' + title + sub + '</span>' + day + '</button>';
 }
 
 function sectionBlock(section) {
   const label = section === 'work' ? 'Work' : 'Personal';
   const notes = notesIn(section);
-  const classes = 'ws-head' + (state.activeSection === section ? ' is-on' : '') + (state.cleanDesk && section === 'personal' ? ' is-disabled' : '');
+  const classes = 'desk-head' + (state.activeSection === section ? ' is-on' : '') + (state.cleanDesk && section === 'personal' ? ' is-disabled' : '');
   const count = state.cleanDesk && section === 'personal' ? '' : String(notes.length);
-  const head = '<button type="button" class="' + classes + '" data-section="' + section + '"><span>' + label + '</span><span class="count">' + count + '</span></button>';
+  const head = '<button type="button" class="' + classes + '" data-section="' + section + '"><span class="desk-mark" aria-hidden="true"></span><span>' + label + '</span><span class="count">' + count + '</span></button>';
+  const desk = '<section class="desk desk-' + section + '">';
   if (state.cleanDesk && section === 'personal') {
-    return '<section class="pane-section">' + head + '<p class="quarter-summary">Concealed while Clean Desk is on.</p></section>';
+    return desk + head + '<p class="desk-note">Concealed while Clean Desk is on.</p></section>';
   }
   if (workspaceLocked(section)) {
-    return '<section class="pane-section">' + head + '<p class="quarter-summary">Locked. Notes stay hidden until you enter the PIN.</p><button type="button" class="quiet pane-unlock" data-unlock="' + section + '">Enter PIN</button></section>';
+    return desk + head + '<p class="desk-note">Locked until you enter the PIN.</p><button type="button" class="quiet pane-unlock" data-unlock="' + section + '">Enter PIN</button></section>';
   }
   const groups = groupNotes(notes);
   if (!groups.length) {
-    return '<section class="pane-section">' + head + '<p class="quarter-summary">No notes in this workspace yet.</p></section>';
+    return desk + head + '<p class="desk-note">No notes in this workspace yet.</p></section>';
   }
   const active = activeNote();
   const body = groups.map((group) => {
     const selected = !!(active && active.section === section && quarterInfo(active.date).sortKey === group.sortKey);
-    const summary = group.notes.map(noteLabel).join(' · ');
-    const detail = selected
-      ? '<div class="quarter-notes">' + group.notes.map((note) => noteRow(note, '')).join('') + '</div>'
-      : '<p class="quarter-summary">' + escapeHTML(summary) + '</p>';
-    return '<button type="button" class="quarter-row' + (selected ? ' is-on' : '') + '" data-quarter="' + section + ':' + group.sortKey + '"><span>' + escapeHTML(group.label) + '</span><span class="count">' + group.notes.length + '</span></button>' + detail;
+    const rows = group.notes.map((note) => noteRow(note, '')).join('');
+    return '<div class="quarter' + (selected ? ' is-on' : '') + '"><button type="button" class="quarter-row" data-quarter="' + section + ':' + group.sortKey + '" aria-label="Open ' + escapeHTML(group.label) + '"><span class="q-name">Q' + group.quarter + '</span><span class="q-year">' + group.year + '</span><span class="count">' + group.notes.length + '</span></button><div class="quarter-notes">' + rows + '</div></div>';
   }).join('');
-  return '<section class="pane-section">' + head + body + '</section>';
+  return desk + head + body + '</section>';
 }
 
 function renderList(options) {
@@ -625,7 +669,7 @@ function renderList(options) {
   if (query) {
     const results = searchResults();
     html = results.length
-      ? results.map((note) => noteRow(note, query)).join('')
+      ? '<div class="search-list">' + results.map((note) => noteRow(note, query)).join('') + '</div>'
       : '<p class="px-4 py-8 text-sm text-mute">No notes match this search.</p>';
   } else {
     html = sectionBlock('personal') + sectionBlock('work');

@@ -182,21 +182,29 @@
     .folio-checks li[data-checked="true"] .check { background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
     .folio-checks li[data-checked="true"] .check-text { color: var(--mute); text-decoration: line-through; }
     mark { background: color-mix(in srgb, var(--clay) 80%, var(--ink) 10%); color: inherit; border-radius: 0.2rem; padding: 0 0.05rem; }
-    .attach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.75rem; }
-    .shot, .doc-card { border: 1px solid var(--clay); border-radius: 0.9rem; overflow: hidden; background: var(--raise); }
-    .shot img { width: 100%; height: 8.5rem; display: block; }
-    .shot img.contain { object-fit: contain; background: var(--stone); }
-    .shot img.cover { object-fit: cover; }
-    .shot button.zoom { width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: 0; }
-    .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0.5rem 0.6rem 0.65rem; }
-    .file-actions .name { flex: 1 0 100%; font-size: 12px; color: var(--mute); }
-    .doc-list { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.75rem; }
-    .doc-row { display: flex; align-items: center; gap: 0.75rem; border: 1px solid var(--clay); border-radius: 0.9rem; padding: 0.75rem 0.85rem; background: var(--raise); }
-    .doc-copy { flex: 1; min-width: 0; }
-    .doc-name { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .doc-size { font-size: 12px; color: var(--mute); margin-top: 0.1rem; }
+    .attach-list { display: flex; flex-direction: column; gap: 0.3rem; }
+    .attach-row {
+      display: flex; align-items: center; gap: 0.5rem; min-height: 2.55rem;
+      border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.22rem 0.25rem 0.22rem 0.22rem;
+    }
+    .attach-thumb, .attach-icon {
+      width: 2.05rem; height: 2.05rem; border-radius: 0.45rem; overflow: hidden; flex: none;
+      border: 1px solid var(--clay); background: var(--stone); display: inline-flex; align-items: center; justify-content: center; padding: 0;
+    }
+    .attach-thumb img { width: 100%; height: 100%; display: block; }
+    .attach-thumb img.contain { object-fit: contain; }
+    .attach-thumb img.cover { object-fit: cover; }
+    .attach-copy { flex: 1; min-width: 0; }
+    .attach-name { font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .attach-name .attach-sub { display: inline; margin-left: 0.35rem; }
+    .attach-sub, .ocr-line {
+      display: block; width: 100%; border: 0; background: transparent; padding: 0; margin: 0;
+      font-size: 11px; line-height: 1.3; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ocr-line:focus { color: var(--ink); outline: none; }
+    .attach-act { width: 1.65rem; height: 1.65rem; border-radius: 0.45rem; }
     .mini { border: 0; background: var(--stone); border-radius: 0.55rem; padding: 0.25rem 0.45rem; font-size: 11px; color: var(--ink); }
-    .ocr-box { width: 100%; margin-top: 0.45rem; border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.45rem 0.55rem; font-size: 12px; min-height: 3.2rem; }
+    .ocr-box { width: 100%; border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.45rem 0.55rem; font-size: 12px; min-height: 3.2rem; }
     .gate, .empty-state { flex: 1; display: none; align-items: center; justify-content: center; text-align: center; padding: 2rem; }
     .gate[data-open="true"], .empty-state[data-open="true"] { display: flex; }
     #editor-wrap { display: none; flex-direction: column; min-height: 0; flex: 1; }
@@ -329,9 +337,9 @@
               <span id="save-status">Saved</span>
             </div>
             <div id="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note body" spellcheck="true"></div>
-            <div class="mt-8">
-              <div class="flex items-center justify-between gap-2 mb-3">
-                <h2 class="text-sm font-medium">Attachments</h2>
+            <div class="mt-6">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <h2 class="text-xs text-mute">Attachments</h2>
                 <div class="flex gap-2">
                   <button type="button" id="add-photo-btn" class="quiet text-xs">Photo</button>
                   <button type="button" id="add-file-btn" class="quiet text-xs">File</button>

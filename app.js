@@ -679,25 +679,28 @@ function renderList(options) {
   }
 }
 
+function attachmentRow(att) {
+  const kind = att.type === 'scan' ? 'Scan' : (att.type === 'image' ? 'Photo' : 'File');
+  const ocr = String(att.ocrText || '').replace(/\s+/g, ' ').trim();
+  const thumb = att.type === 'doc'
+    ? '<span class="attach-icon" aria-hidden="true"><i data-lucide="file-text" class="w-4 h-4"></i></span>'
+    : '<button type="button" class="attach-thumb" data-preview="' + att.id + '" aria-label="Preview ' + escapeHTML(att.name) + '"><img class="' + (att.type === 'scan' ? 'contain' : 'cover') + '" alt="" src="' + att.dataUrl + '" /></button>';
+  const detail = att.type === 'scan'
+    ? '<input class="ocr-line" data-ocr="' + att.id + '" value="' + escapeHTML(ocr) + '" aria-label="Recognized text for ' + escapeHTML(att.name) + '" placeholder="Recognized text" />'
+    : '<p class="attach-sub">' + escapeHTML(kind) + '</p>';
+  return '<article class="attach-row" data-att="' + att.id + '">' + thumb +
+    '<div class="attach-copy"><p class="attach-name">' + escapeHTML(att.name) + (att.size ? ' <span class="attach-sub">' + escapeHTML(att.size) + '</span>' : '') + '</p>' + detail + '</div>' +
+    '<button type="button" class="icon-btn attach-act" data-download="' + att.id + '" aria-label="Download ' + escapeHTML(att.name) + '"><i data-lucide="download" class="w-4 h-4"></i></button>' +
+    '<button type="button" class="icon-btn attach-act" data-remove="' + att.id + '" aria-label="Remove ' + escapeHTML(att.name) + '"><i data-lucide="x" class="w-4 h-4"></i></button></article>';
+}
+
 function renderAttachments(note) {
   const host = $('attachments');
   if (!note.attachments.length) {
-    host.innerHTML = '<p class="text-sm text-mute">Photos, files, and scans added to this note stay with it.</p>';
+    host.innerHTML = '<p class="text-sm text-mute">Photos, files, and scans stay on this note.</p>';
     return;
   }
-  const media = note.attachments.filter((att) => att.type !== 'doc');
-  const docs = note.attachments.filter((att) => att.type === 'doc');
-  const mediaHtml = media.length ? '<div class="attach-grid">' + media.map((att) => {
-    const fit = att.type === 'scan' ? 'contain' : 'cover';
-    const ocr = att.type === 'scan'
-      ? '<textarea class="ocr-box" data-ocr="' + att.id + '" aria-label="Recognized text for ' + escapeHTML(att.name) + '">' + escapeHTML(att.ocrText) + '</textarea>'
-      : '';
-    return '<article class="shot" data-att="' + att.id + '"><button type="button" class="zoom" data-preview="' + att.id + '"><img class="' + fit + '" alt="' + escapeHTML(att.name) + '" src="' + att.dataUrl + '" /></button><div class="file-actions"><span class="name">' + escapeHTML(att.name) + '</span><button type="button" class="mini" data-download="' + att.id + '">Download</button><button type="button" class="mini" data-remove="' + att.id + '" aria-label="Remove attachment">Remove</button></div>' + ocr + '</article>';
-  }).join('') + '</div>' : '';
-  const docHtml = docs.length ? '<div class="doc-list">' + docs.map((att) =>
-    '<article class="doc-row" data-att="' + att.id + '"><i data-lucide="file-text" class="w-5 h-5"></i><div class="doc-copy"><p class="doc-name">' + escapeHTML(att.name) + '</p><p class="doc-size">' + escapeHTML(att.size || 'Document') + '</p></div><button type="button" class="mini" data-download="' + att.id + '">Download</button><button type="button" class="mini" data-remove="' + att.id + '" aria-label="Remove attachment">Remove</button></article>'
-  ).join('') + '</div>' : '';
-  host.innerHTML = mediaHtml + docHtml;
+  host.innerHTML = '<div class="attach-list">' + note.attachments.map(attachmentRow).join('') + '</div>';
   refreshIcons(host);
 }
 

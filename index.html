@@ -83,7 +83,7 @@
     #search-filters[data-open="true"] { display: flex; }
     #shell { flex: 1; min-height: 0; display: flex; position: relative; }
     #sidebar {
-      width: min(100%, 24rem); flex: none; display: flex; flex-direction: column; min-height: 0;
+      width: min(100%, 22.5rem); flex: none; display: flex; flex-direction: column; min-height: 0;
       background: var(--stone); border-right: 1px solid var(--clay);
     }
     #workspace { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
@@ -107,51 +107,37 @@
     #clear-search { display: none; position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%); }
     #clear-search[data-open="true"] { display: inline-flex; }
     .brand { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; letter-spacing: -0.03em; }
-    .count { font-size: 11px; color: var(--mute); font-weight: 500; font-variant-numeric: tabular-nums; }
-    #notes-scroll { padding: 0.15rem 0 0.7rem; }
-    .desk {
-      margin: 0.55rem 0.55rem 0; background: var(--paper); border: 1px solid var(--clay); border-radius: 0.95rem; overflow: hidden;
+    .workspace-nav { padding: 0.85rem 0.75rem 0.15rem; }
+    .section-status {
+      margin: 0 0.15rem 0.45rem; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--ink);
     }
-    .desk-work { background: var(--raise); }
-    .desk-head, .quarter-row, .note-row, .pane-unlock { font: inherit; color: inherit; }
-    .desk-head {
-      position: sticky; top: 0; z-index: 2; width: 100%; display: flex; align-items: center; gap: 0.5rem;
-      padding: 0.72rem 0.75rem 0.4rem; border: 0; background: inherit; text-align: left;
-      font-size: 0.95rem; font-weight: 640; letter-spacing: -0.03em;
+    .seg-wrap {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; padding: 0.28rem;
+      background: var(--paper); border: 1px solid var(--ink); border-radius: 0.95rem;
     }
-    .desk-head.is-disabled { opacity: 0.6; }
-    .desk-mark { width: 0.42rem; height: 0.42rem; border-radius: 999px; background: var(--ink); flex: none; }
-    .desk-work .desk-mark { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink); }
-    .desk-head .count { margin-left: auto; }
-    .desk-note { margin: 0; padding: 0.1rem 0.8rem 0.8rem; color: var(--mute); font-size: 12.5px; line-height: 1.4; }
-    .quarter { padding: 0 0.35rem 0.3rem; }
-    .quarter-row {
-      width: 100%; display: flex; align-items: baseline; gap: 0.35rem;
-      border: 0; background: transparent; text-align: left; border-radius: 0.45rem;
-      padding: 0.28rem 0.4rem 0.12rem; color: var(--mute); font-size: 12px;
+    .seg {
+      position: relative; border: 1px solid var(--clay); background: var(--stone); border-radius: 0.75rem;
+      padding: 0.62rem 0.7rem 0.55rem; color: var(--mute); display: flex; flex-direction: column;
+      align-items: flex-start; gap: 0.08rem; text-align: left; min-height: 3.35rem;
     }
-    .quarter-row:hover { color: var(--ink); }
-    .quarter-row .q-name { color: var(--ink); font-weight: 620; letter-spacing: -0.02em; }
-    .quarter-row .count { margin-left: auto; }
-    .note-row {
-      width: 100%; display: flex; align-items: flex-start; gap: 0.45rem;
-      text-align: left; border: 0; background: transparent; border-radius: 0.65rem;
-      padding: 0.38rem 0.42rem 0.42rem; color: inherit; margin-bottom: 0.08rem;
+    .seg-name { font-size: 1rem; font-weight: 650; letter-spacing: -0.03em; color: var(--ink); }
+    .seg-state { font-size: 11px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; min-height: 0.9rem; }
+    .seg .count { position: absolute; top: 0.55rem; right: 0.6rem; }
+    .seg.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .seg.is-on .seg-name, .seg.is-on .count, .seg.is-on .seg-state { color: var(--paper); }
+    .seg.is-disabled { opacity: 0.4; }
+    .count { font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
+    .quarter-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); padding: 1rem 0.85rem 0.3rem; }
+    .note-card {
+      width: calc(100% - 0.8rem); margin: 0.15rem 0.4rem; text-align: left; border: 1px solid transparent;
+      background: transparent; border-radius: 0.9rem; padding: 0.7rem 0.75rem; display: block; color: inherit;
     }
-    .note-row:hover { background: color-mix(in srgb, var(--stone) 72%, transparent); }
-    .note-row.is-active { background: var(--stone); box-shadow: inset 2px 0 0 var(--ink); }
-    .note-main { flex: 1; min-width: 0; }
-    .note-title { display: flex; align-items: center; gap: 0.28rem; min-width: 0; font-size: 0.84rem; font-weight: 560; }
-    .note-title svg { color: var(--mute); flex: none; }
-    .note-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .note-excerpt, .note-meta { display: block; margin-top: 0.12rem; font-size: 12px; line-height: 1.3; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .note-meta { display: flex; gap: 0.28rem; align-items: center; }
-    .note-day { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 0.12rem; font-size: 11px; color: var(--mute); padding-top: 0.12rem; }
-    .note-kind { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; }
-    .pane-unlock { margin: 0 0.7rem 0.75rem; }
-    .search-list { padding: 0.45rem 0.5rem 0.2rem; display: flex; flex-direction: column; gap: 0.28rem; }
-    .search-list .note-row { background: var(--paper); border: 1px solid var(--clay); margin: 0; }
-    .search-list .note-row.is-active { background: var(--raise); }
+    .note-card:hover { background: color-mix(in srgb, var(--paper) 72%, transparent); }
+    .note-card.is-active { background: var(--paper); border-color: var(--clay); }
+    .note-title { display: block; font-weight: 590; font-size: 0.95rem; letter-spacing: -0.02em; }
+    .note-preview { display: block; margin-top: 0.2rem; color: var(--mute); font-size: 0.8rem; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note-meta { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.4rem; color: var(--mute); font-size: 11px; }
     .badge { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid var(--clay); border-radius: 999px; padding: 0.08rem 0.4rem; color: var(--mute); }
     .veiled { filter: blur(7px); user-select: none; }
     .skeleton { display: block; height: 0.5rem; border-radius: 999px; background: var(--clay); margin-top: 0.45rem; }
@@ -185,27 +171,21 @@
     .folio-checks li[data-checked="true"] .check { background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
     .folio-checks li[data-checked="true"] .check-text { color: var(--mute); text-decoration: line-through; }
     mark { background: color-mix(in srgb, var(--clay) 80%, var(--ink) 10%); color: inherit; border-radius: 0.2rem; padding: 0 0.05rem; }
-    .attach-list { display: flex; flex-direction: column; gap: 0.3rem; }
-    .attach-row {
-      display: flex; align-items: center; gap: 0.5rem; min-height: 2.55rem;
-      border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.22rem 0.25rem 0.22rem 0.22rem;
-    }
-    .attach-thumb, .attach-icon {
-      width: 2.05rem; height: 2.05rem; border-radius: 0.45rem; overflow: hidden; flex: none;
-      border: 1px solid var(--clay); background: var(--stone); display: inline-flex; align-items: center; justify-content: center; padding: 0;
-    }
-    .attach-thumb img { width: 100%; height: 100%; display: block; }
-    .attach-thumb img.contain { object-fit: contain; }
-    .attach-thumb img.cover { object-fit: cover; }
-    .attach-copy { flex: 1; min-width: 0; }
-    .attach-name { font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .attach-name .attach-sub { display: inline; margin-left: 0.35rem; }
-    .attach-sub, .ocr-line {
-      display: block; width: 100%; border: 0; background: transparent; padding: 0; margin: 0;
-      font-size: 11px; line-height: 1.3; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .ocr-line:focus { color: var(--ink); outline: none; }
-    .attach-act { width: 1.65rem; height: 1.65rem; border-radius: 0.45rem; }
+    .attach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.75rem; }
+    .shot, .doc-card { border: 1px solid var(--clay); border-radius: 0.9rem; overflow: hidden; background: var(--raise); }
+    .shot img { width: 100%; height: 8.5rem; display: block; }
+    .shot img.contain { object-fit: contain; background: var(--stone); }
+    .shot img.cover { object-fit: cover; }
+    .shot button.zoom { width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: 0; }
+    .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0.5rem 0.6rem 0.65rem; }
+    .file-actions .name { flex: 1 0 100%; font-size: 12px; color: var(--mute); }
+    .doc-list { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.75rem; }
+    .doc-row { display: flex; align-items: center; gap: 0.75rem; border: 1px solid var(--clay); border-radius: 0.9rem; padding: 0.75rem 0.85rem; background: var(--raise); }
+    .doc-copy { flex: 1; min-width: 0; }
+    .doc-name { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .doc-size { font-size: 12px; color: var(--mute); margin-top: 0.1rem; }
+    .mini { border: 0; background: var(--stone); border-radius: 0.55rem; padding: 0.25rem 0.45rem; font-size: 11px; color: var(--ink); }
+    .ocr-box { width: 100%; margin-top: 0.45rem; border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.45rem 0.55rem; font-size: 12px; min-height: 3.2rem; }
     .gate, .empty-state { flex: 1; display: none; align-items: center; justify-content: center; text-align: center; padding: 2rem; }
     .gate[data-open="true"], .empty-state[data-open="true"] { display: flex; }
     #editor-wrap { display: none; flex-direction: column; min-height: 0; flex: 1; }
@@ -230,8 +210,6 @@
     @keyframes shake { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-3px); } }
     @media (max-width: 767px) {
       #sidebar { position: absolute; inset: 0; z-index: 30; width: 100%; max-width: none; background: var(--paper); }
-      .desk, .desk-work, .desk-head { background: var(--stone); }
-      .note-row.is-active { background: var(--paper); }
       #sidebar.is-hidden { transform: translateX(-100%); }
       #back-btn { display: inline-flex; }
       .brand, #search-kbd { display: none; }
@@ -279,9 +257,29 @@
       <button type="button" class="pill" data-scope="scans">Has Scans</button>
     </div>
     <div id="shell">
-      <aside id="sidebar" aria-label="Personal and Work">
+      <aside id="sidebar">
+        <div class="workspace-nav">
+          <p id="section-status" class="section-status">You are in Personal</p>
+          <div class="seg-wrap" role="tablist" aria-label="Personal and Work">
+            <button type="button" class="seg is-on" id="tab-personal" data-section="personal" role="tab" aria-selected="true">
+              <span class="seg-name">Personal</span>
+              <span class="seg-state" id="personal-state">Current</span>
+              <span class="count" id="count-personal"></span>
+            </button>
+            <button type="button" class="seg" id="tab-work" data-section="work" role="tab" aria-selected="false">
+              <span class="seg-name">Work</span>
+              <span class="seg-state" id="work-state">Switch</span>
+              <span class="count" id="count-work"></span>
+            </button>
+          </div>
+        </div>
+        <div id="workspace-lock" data-open="false">
+          <i data-lucide="lock" class="w-5 h-5 mx-auto"></i>
+          <p id="workspace-lock-copy" class="mt-3 text-sm">This workspace is locked.</p>
+          <button type="button" id="unlock-workspace-btn" class="primary mt-4">Enter PIN</button>
+        </div>
         <div id="notes-scroll" class="scroll" aria-live="polite"></div>
-        <button type="button" id="new-note-btn"><i data-lucide="plus" class="w-4 h-4"></i> <span id="new-note-label">New Note</span></button>
+        <button type="button" id="new-note-btn"><i data-lucide="plus" class="w-4 h-4"></i> New Note</button>
       </aside>
       <main id="workspace">
         <div id="empty-state" class="empty-state" data-open="false">
@@ -320,9 +318,9 @@
               <span id="save-status">Saved</span>
             </div>
             <div id="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note body" spellcheck="true"></div>
-            <div class="mt-6">
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <h2 class="text-xs font-medium text-mute">Attachments</h2>
+            <div class="mt-8">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <h2 class="text-sm font-medium">Attachments</h2>
                 <div class="flex gap-2">
                   <button type="button" id="add-photo-btn" class="quiet text-xs">Photo</button>
                   <button type="button" id="add-file-btn" class="quiet text-xs">File</button>

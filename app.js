@@ -437,6 +437,36 @@ function pinnedPeers(note) {
   );
 }
 
+const openFolds = { years: new Set(), quarters: new Set() };
+
+function revealFold(note) {
+  if (!note) return;
+  const info = quarterInfo(note.date);
+  openFolds.years.add(note.section + ':' + info.year);
+  openFolds.quarters.add(note.section + ':' + info.sortKey);
+}
+
+function groupYears(notes) {
+  const years = [];
+  groupNotes(notes).forEach((group) => {
+    let year = years.find((item) => item.year === group.year);
+    if (!year) {
+      year = { year: group.year, quarters: [], count: 0 };
+      years.push(year);
+    }
+    year.quarters.push(group);
+    year.count += group.notes.length;
+  });
+  return years;
+}
+
+function foldButton(kind, key, open, label, count) {
+  const icon = open ? 'chevron-down' : 'chevron-right';
+  return '<button type="button" class="fold-btn" data-' + kind + '="' + key + '" aria-expanded="' + open + '">' +
+    '<i data-lucide="' + icon + '" class="w-4 h-4"></i><span class="fold-name">' + escapeHTML(String(label)) + '</span>' +
+    '<span class="count">' + count + '</span></button>';
+}
+
 function groupNotes(notes) {
   const map = new Map();
   notes.forEach((note) => {
@@ -531,6 +561,7 @@ function commitEditor(options) {
   } else if (!quiet && previousDate !== note.date) {
     toast('Curated under ' + quarterInfo(note.date).label);
   }
+  if (previousDate !== note.date) revealFold(note);
   $('quarter-label').textContent = quarterInfo(note.date).label;
   $('save-status').textContent = 'Saved ' + formatWhen(note.updatedAt);
   if (!saveState()) return;
@@ -620,14 +651,23 @@ function renderList(options) {
       html = results.map((note) => cardMarkup(note, query)).join('');
     }
   } else if (!workspaceLocked(state.activeSection)) {
-    const groups = groupNotes(notesIn(state.activeSection));
-    if (!groups.length) {
+    if (options && options.reveal) revealFold(activeNote());
+    const years = groupYears(notesIn(state.activeSection));
+    if (!years.length) {
       html = '<p class="px-4 py-8 text-sm text-mute">No notes in this workspace yet.</p>';
     } else {
-      html = groups.map((group) =>
-        '<h2 class="quarter-label">' + escapeHTML(group.label) + '</h2>' +
-        group.notes.map((note) => cardMarkup(note, '')).join('')
-      ).join('');
+      const section = state.activeSection;
+      html = years.map((year) => {
+        const yearOpen = openFolds.years.has(section + ':' + year.year);
+        const quarters = yearOpen ? year.quarters.map((group) => {
+          const quarterOpen = openFolds.quarters.has(section + ':' + group.sortKey);
+          const notes = quarterOpen ? group.notes.map((note) => cardMarkup(note, '')).join('') : '';
+          return '<div class="fold quarter-fold">' + foldButton('quarter', group.sortKey, quarterOpen, 'Q' + group.quarter, group.notes.length) +
+            (quarterOpen ? '<div class="fold-body">' + notes + '</div>' : '') + '</div>';
+        }).join('') : '';
+        return '<div class="fold year-fold">' + foldButton('year', year.year, yearOpen, year.year, year.count) +
+          (yearOpen ? '<div class="fold-body">' + quarters + '</div>' : '') + '</div>';
+      }).join('');
     }
   }
   scroller.innerHTML = html;
@@ -1365,6 +1405,22 @@ function wireEvents() {
   $('tab-work').addEventListener('click', () => setSection('work'));
   $('new-note-btn').addEventListener('click', createNote);
   $('notes-scroll').addEventListener('click', (event) => {
+    const yearBtn = event.target.closest('[data-year]');
+    if (yearBtn) {
+      const key = state.activeSection + ':' + yearBtn.dataset.year;
+      if (openFolds.years.has(key)) openFolds.years.delete(key);
+      else openFolds.years.add(key);
+      renderList({ preserveScroll: true });
+      return;
+    }
+    const quarterBtn = event.target.closest('[data-quarter]');
+    if (quarterBtn) {
+      const key = state.activeSection + ':' + quarterBtn.dataset.quarter;
+      if (openFolds.quarters.has(key)) openFolds.quarters.delete(key);
+      else openFolds.quarters.add(key);
+      renderList({ preserveScroll: true });
+      return;
+    }
     const card = event.target.closest('.note-card');
     if (!card) return;
     openNote(card.dataset.id);

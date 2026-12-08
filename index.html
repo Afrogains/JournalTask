@@ -128,7 +128,18 @@
     .seg.is-on .seg-name, .seg.is-on .count, .seg.is-on .seg-state { color: var(--paper); }
     .seg.is-disabled { opacity: 0.4; }
     .count { font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
-    .quarter-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); padding: 1rem 0.85rem 0.3rem; }
+    .fold-btn {
+      width: calc(100% - 0.5rem); margin: 0.12rem 0.25rem; display: flex; align-items: center; gap: 0.4rem;
+      border: 0; background: transparent; text-align: left; border-radius: 0.65rem; padding: 0.48rem 0.5rem;
+      color: var(--ink); font-weight: 630; letter-spacing: -0.02em;
+    }
+    .fold-btn:hover { background: color-mix(in srgb, var(--paper) 72%, transparent); }
+    .fold-btn .count { margin-left: auto; }
+    .fold-btn svg { color: var(--mute); flex: none; }
+    .year-fold > .fold-btn { font-size: 0.98rem; margin-top: 0.35rem; }
+    .quarter-fold { margin-left: 0.7rem; }
+    .quarter-fold > .fold-btn { font-size: 0.84rem; font-weight: 600; }
+    .fold-body .note-card { width: calc(100% - 0.55rem); margin-left: 0.2rem; }
     .note-card {
       width: calc(100% - 0.8rem); margin: 0.15rem 0.4rem; text-align: left; border: 1px solid transparent;
       background: transparent; border-radius: 0.9rem; padding: 0.7rem 0.75rem; display: block; color: inherit;

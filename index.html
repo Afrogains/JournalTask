@@ -203,6 +203,13 @@
     }
     .ocr-line:focus { color: var(--ink); outline: none; }
     .attach-act { width: 1.65rem; height: 1.65rem; border-radius: 0.45rem; }
+    .share-live { display: none; align-items: center; justify-content: space-between; gap: 0.6rem; margin: 0 auto 0.8rem; max-width: 46rem; padding: 0.45rem 0.7rem; border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--stone); font-size: 12px; color: var(--mute); }
+    .share-live[data-open="true"] { display: flex; }
+    .share-live strong { color: var(--ink); font-weight: 620; }
+    .share-platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-top: 0.75rem; }
+    .share-platforms a, .share-platforms button { border: 1px solid var(--clay); background: var(--stone); border-radius: 0.7rem; padding: 0.5rem 0.45rem; text-align: center; font-size: 12px; text-decoration: none; color: inherit; }
+    .share-platforms a:hover, .share-platforms button:hover { background: var(--clay); }
+    #share-link, #share-author, #share-origin { width: 100%; border: 1px solid var(--clay); background: var(--raise); border-radius: 0.7rem; padding: 0.45rem 0.6rem; outline: none; font-size: 13px; }
     .mini { border: 0; background: var(--stone); border-radius: 0.55rem; padding: 0.25rem 0.45rem; font-size: 11px; color: var(--ink); }
     .ocr-box { width: 100%; border: 1px solid var(--clay); border-radius: 0.7rem; background: var(--raise); padding: 0.45rem 0.55rem; font-size: 12px; min-height: 3.2rem; }
     .gate, .empty-state { flex: 1; display: none; align-items: center; justify-content: center; text-align: center; padding: 2rem; }
@@ -326,10 +333,15 @@
             <span class="flex-1"></span>
             <button type="button" id="pin-btn" class="tool" title="Pin in this quarter" aria-label="Pin in this quarter" aria-pressed="false"><i data-lucide="pin" class="w-4 h-4"></i></button>
             <button type="button" id="lock-note-btn" class="tool" title="Lock note" aria-label="Lock note"><i data-lucide="lock" class="w-4 h-4"></i></button>
+            <button type="button" id="share-btn" class="quiet text-xs">Share</button>
             <button type="button" id="move-btn" class="quiet text-xs">Move to Work</button>
             <button type="button" id="delete-btn" class="tool" title="Delete note" aria-label="Delete note"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
           </div>
           <div id="editor-scroll" class="scroll">
+            <div id="share-live" data-open="false">
+              <p id="share-live-copy">Shared</p>
+              <button type="button" id="share-use-theirs" class="quiet text-xs" hidden>Use their version</button>
+            </div>
             <textarea id="note-title" rows="1" placeholder="Title" aria-label="Note title"></textarea>
             <div class="flex flex-wrap items-center gap-3 mt-2 mb-3 text-sm text-mute">
               <label class="flex items-center gap-2">Date <input id="note-date" type="date" class="bg-transparent" aria-label="Note date" /></label>
@@ -452,11 +464,31 @@
         <label class="flex items-center gap-2 text-sm"><input id="lock-personal" type="checkbox" /> Lock Personal</label>
         <label class="flex items-center gap-2 text-sm"><input id="lock-work" type="checkbox" /> Lock Work</label>
       </section>
+      <section class="mt-5 space-y-2">
+        <h4 class="text-sm font-medium">Share server</h4>
+        <p class="text-sm text-mute">Leave this empty on the Folio website. On the Android app, paste the website address so a shared link can be updated by other people.</p>
+        <input id="share-origin" type="url" inputmode="url" placeholder="https://example.com" autocomplete="off" aria-label="Share server address" />
+      </section>
       <section class="mt-5">
         <h4 class="text-sm font-medium">Demo</h4>
         <p class="text-sm text-mute mt-1">Restores the sample notes and clears locks, pins, and the PIN. The theme stays as you set it.</p>
         <button type="button" id="reset-demo-btn" class="quiet text-xs mt-2">Reset Demo Data</button>
       </section>
+    </div>
+  </div>
+
+  <div id="share-modal" class="overlay" data-open="false" role="dialog" aria-modal="true" aria-labelledby="share-title">
+    <div class="sheet narrow p-5">
+      <div class="flex items-center justify-between">
+        <h3 id="share-title" class="font-semibold">Share note</h3>
+        <button type="button" id="close-share" class="icon-btn" aria-label="Close share"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-sm text-mute mt-2">Anyone with the link can read this note and save changes. Their edits come back to this copy.</p>
+      <label class="block text-xs text-mute mt-3 mb-1" for="share-author">Your name on edits</label>
+      <input id="share-author" maxlength="40" autocomplete="nickname" />
+      <p id="share-status" class="text-sm text-mute mt-3">Preparing a link…</p>
+      <input id="share-link" class="mt-2" readonly aria-label="Share link" />
+      <div id="share-platforms" class="share-platforms"></div>
     </div>
   </div>
 

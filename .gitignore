@@ -1,4 +1,5 @@
 node_modules/
+.pglite/
 www/
 android/app/build/
 android/build/

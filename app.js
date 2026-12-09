@@ -314,7 +314,9 @@ function sanitizeNote(raw) {
     updatedAt: raw && raw.updatedAt ? String(raw.updatedAt) : new Date().toISOString(),
     pinnedAt: Number.isFinite(raw && raw.pinnedAt) ? raw.pinnedAt : null,
     locked: !!(raw && raw.locked),
-    attachments: Array.isArray(raw && raw.attachments) ? raw.attachments.map(sanitizeAttachment).filter(Boolean) : []
+    attachments: Array.isArray(raw && raw.attachments) ? raw.attachments.map(sanitizeAttachment).filter(Boolean) : [],
+    shareToken: /^[A-Za-z0-9_-]{20,80}$/.test(raw && raw.shareToken) ? raw.shareToken : null,
+    shareRevision: Number.isInteger(raw && raw.shareRevision) && raw.shareRevision > 0 ? raw.shareRevision : 0
   };
 }
 
@@ -565,6 +567,7 @@ function commitEditor(options) {
   $('quarter-label').textContent = quarterInfo(note.date).label;
   $('save-status').textContent = 'Saved ' + formatWhen(note.updatedAt);
   if (!saveState()) return;
+  if (note.shareToken && !applyingRemote) scheduleSharePush();
   renderList({ preserveScroll: true });
   renderChrome();
 }
@@ -630,10 +633,11 @@ function cardMarkup(note, query) {
   const badges = query
     ? '<span class="badge">' + (note.section === 'work' ? 'Work' : 'Personal') + '</span><span class="badge">' + escapeHTML(info.label) + '</span>'
     : '<span>' + escapeHTML(formatDay(note.date)) + '</span>';
+  const shared = note.shareToken ? '<span class="badge">Shared</span>' : '';
   return '<button type="button" class="note-card' + active + '" data-id="' + note.id + '">' +
     '<span class="note-title">' + highlight(title, locked ? '' : query) + '</span>' +
     '<span class="note-preview">' + highlight(preview, locked ? '' : query) + '</span>' +
-    '<span class="note-meta">' + badges + pin + lock + '</span></button>';
+    '<span class="note-meta">' + badges + shared + pin + lock + '</span></button>';
 }
 
 function renderList(options) {
@@ -714,6 +718,7 @@ function concealEditorFields() {
   $('note-body').innerHTML = '';
   $('note-title').value = '';
   $('attachments').innerHTML = '';
+  $('share-live').dataset.open = 'false';
 }
 
 function renderEditor() {
@@ -758,6 +763,8 @@ function renderEditor() {
   $('pin-btn').title = note.pinnedAt ? 'Unpin' : 'Pin in this quarter';
   $('lock-note-btn').title = note.locked ? 'Remove lock' : 'Lock note';
   renderAttachments(note);
+  renderShareLive(note, !!pendingRemote && pendingRemote.token === note.shareToken);
+  startSharePoll();
 }
 
 function renderAll(options) {
@@ -1436,10 +1443,12 @@ function wireEvents() {
     if (event.key === 'Enter') event.preventDefault();
   });
   $('note-title').addEventListener('input', () => {
+    if (!applyingRemote) shareDirty = true;
     autosizeTitle();
     scheduleSave();
   });
   $('note-body').addEventListener('input', () => {
+    if (!applyingRemote) shareDirty = true;
     $('note-body').classList.toggle('is-empty', !plainText($('note-body').innerHTML));
     scheduleSave();
   });
@@ -1571,8 +1580,38 @@ function wireEvents() {
   $('theme-btn').addEventListener('click', toggleTheme);
   $('settings-btn').addEventListener('click', () => {
     renderChrome();
+    $('share-origin').value = localStorage.getItem(SHARE_ORIGIN_KEY) || '';
     $('settings-modal').dataset.open = 'true';
     refreshIcons($('settings-modal'));
+  });
+  $('share-origin').addEventListener('change', () => {
+    const value = $('share-origin').value.trim().replace(/\/$/, '');
+    if (value && !/^https?:\/\/[^\s/]+$/i.test(value)) {
+      toast('Enter a website address, such as https://example.com');
+      return;
+    }
+    localStorage.setItem(SHARE_ORIGIN_KEY, value);
+    toast(value ? 'Share server saved' : 'Share server cleared');
+  });
+  $('share-btn').addEventListener('click', () => { openShareModal().catch(() => toast('Could not prepare a share link.')); });
+  $('close-share').addEventListener('click', () => { $('share-modal').dataset.open = 'false'; });
+  $('share-use-theirs').addEventListener('click', () => {
+    const note = activeNote();
+    if (!note || !pendingRemote) return;
+    applyRemote(note, pendingRemote);
+    toast('Loaded the newer shared version');
+  });
+  $('share-platforms').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-share]');
+    if (!button) return;
+    if (button.dataset.share === 'copy') {
+      event.preventDefault();
+      copyShareText();
+    }
+    if (button.dataset.share === 'native') {
+      event.preventDefault();
+      nativeShare();
+    }
   });
   $('close-settings').addEventListener('click', () => { $('settings-modal').dataset.open = 'false'; });
   $('set-pin-btn').addEventListener('click', () => {
@@ -1625,6 +1664,7 @@ function wireEvents() {
     }
     if (event.key !== 'Escape') return;
     if ($('pin-modal').dataset.open === 'true') { closePin(); renderChrome(); return; }
+    if ($('share-modal').dataset.open === 'true') { $('share-modal').dataset.open = 'false'; return; }
     if ($('settings-modal').dataset.open === 'true') { $('settings-modal').dataset.open = 'false'; return; }
     if ($('confirm-modal').dataset.open === 'true') { closeConfirm(); return; }
     if ($('lightbox').dataset.open === 'true') { closeLightbox(); return; }
@@ -1642,6 +1682,304 @@ function wireEvents() {
   window.addEventListener('pagehide', stopCamera);
 }
 
+const SHARE_ORIGIN_KEY = 'folio_share_origin_v1';
+const AUTHOR_KEY = 'folio_author_v1';
+let applyingRemote = false;
+let shareDirty = false;
+let pendingRemote = null;
+let shareTimer = null;
+let shareChain = Promise.resolve();
+let sharePushing = false;
+let pollTimer = null;
+let pollToken = '';
+
+function shareOrigin() {
+  const page = (location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : '';
+  let host = '';
+  try { host = page ? new URL(page).hostname : ''; } catch (err) {}
+  if (host === 'localhost') {
+    try {
+      const saved = (localStorage.getItem(SHARE_ORIGIN_KEY) || '').trim().replace(/\/$/, '');
+      if (/^https?:\/\/[^\s/]+$/i.test(saved)) return saved;
+    } catch (err) {}
+  }
+  return page;
+}
+
+function shareAuthor() {
+  const typed = ($('share-author') && $('share-author').value.trim()) || '';
+  if (typed) {
+    try { localStorage.setItem(AUTHOR_KEY, typed.slice(0, 40)); } catch (err) {}
+    return typed.slice(0, 40);
+  }
+  try { return (localStorage.getItem(AUTHOR_KEY) || 'Someone').slice(0, 40) || 'Someone'; } catch (err) { return 'Someone'; }
+}
+
+function shareHeaders() {
+  return { 'content-type': 'application/json', 'x-folio-share': '1' };
+}
+
+function shareTokenFromLocation() {
+  const path = /^\/share\/([A-Za-z0-9_-]{20,80})\/?$/.exec(location.pathname);
+  if (path) return path[1];
+  const query = new URLSearchParams(location.search).get('share') || '';
+  return /^[A-Za-z0-9_-]{20,80}$/.test(query) ? query : '';
+}
+
+function plainShareText(note) {
+  const body = plainText(note.bodyHtml);
+  return (note.title.trim() || 'Untitled') + (body ? '\n\n' + body : '');
+}
+
+function renderShareLive(note, conflict) {
+  const banner = $('share-live');
+  if (!note || !note.shareToken || $('editor-wrap').dataset.open !== 'true') {
+    banner.dataset.open = 'false';
+    return;
+  }
+  banner.dataset.open = 'true';
+  const who = note.shareUpdatedBy ? ' Last edit by ' + note.shareUpdatedBy + '.' : '';
+  $('share-live-copy').textContent = conflict
+    ? 'A newer version was saved by someone else.'
+    : 'Shared. Anyone with the link can update this note.' + who;
+  $('share-use-theirs').hidden = !conflict;
+}
+
+function startSharePoll() {
+  const note = activeNote();
+  const token = note && note.shareToken ? note.shareToken : '';
+  if (token === pollToken) return;
+  pollToken = token;
+  clearInterval(pollTimer);
+  pollTimer = null;
+  if (!token) return;
+  pollTimer = setInterval(() => { pullShare().catch(() => {}); }, 2500);
+}
+
+function applyRemote(note, remote) {
+  applyingRemote = true;
+  note.title = String(remote.title || '');
+  note.bodyHtml = sanitizeHtml(remote.bodyHtml || '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(remote.date)) note.date = remote.date;
+  if (remote.section === 'work' || remote.section === 'personal') note.section = remote.section;
+  note.shareToken = remote.token || note.shareToken;
+  note.shareRevision = Number(remote.revision) || note.shareRevision;
+  note.shareUpdatedBy = remote.updatedBy || 'Someone';
+  note.updatedAt = remote.updatedAt || new Date().toISOString();
+  shareDirty = false;
+  pendingRemote = null;
+  saveState();
+  revealFold(note);
+  if (activeNote() && activeNote().id === note.id) {
+    state.activeSection = note.section;
+    $('note-title').value = note.title;
+    autosizeTitle();
+    $('note-date').value = note.date;
+    $('note-body').innerHTML = note.bodyHtml;
+    $('note-body').classList.toggle('is-empty', !plainText(note.bodyHtml));
+    $('quarter-label').textContent = quarterInfo(note.date).label;
+  }
+  applyingRemote = false;
+  renderList({ preserveScroll: true });
+  renderShareLive(note, false);
+}
+
+async function pullShare() {
+  const note = activeNote();
+  if (!note || !note.shareToken || sharePushing || applyingRemote) return;
+  const origin = shareOrigin();
+  if (!origin) return;
+  const res = await fetch(origin + '/api/shares/' + note.shareToken, { headers: shareHeaders(), cache: 'no-store' });
+  if (!res.ok) return;
+  const remote = await res.json();
+  note.shareUpdatedBy = remote.updatedBy || note.shareUpdatedBy;
+  if (remote.revision === note.shareRevision) {
+    renderShareLive(note, false);
+    return;
+  }
+  if (shareDirty) {
+    pendingRemote = remote;
+    renderShareLive(note, true);
+    return;
+  }
+  applyRemote(note, remote);
+}
+
+function scheduleSharePush() {
+  clearTimeout(shareTimer);
+  shareTimer = setTimeout(() => {
+    shareChain = shareChain.then(() => pushShare()).catch(() => {});
+  }, 600);
+}
+
+async function pushShare() {
+  const note = activeNote();
+  if (!note || !note.shareToken || !shareDirty) return;
+  const origin = shareOrigin();
+  if (!origin) return;
+  const sent = {
+    title: note.title,
+    bodyHtml: note.bodyHtml,
+    date: note.date,
+    section: note.section,
+    revision: note.shareRevision,
+    author: shareAuthor()
+  };
+  sharePushing = true;
+  try {
+    const res = await fetch(origin + '/api/shares/' + note.shareToken, {
+      method: 'PUT',
+      headers: shareHeaders(),
+      body: JSON.stringify(sent)
+    });
+    if (res.status === 409) {
+      const data = await res.json();
+      pendingRemote = data.note;
+      renderShareLive(note, true);
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json();
+    note.shareRevision = data.revision;
+    note.shareUpdatedBy = data.updatedBy || sent.author;
+    if (note.title === sent.title && note.bodyHtml === sent.bodyHtml && note.date === sent.date) shareDirty = false;
+    saveState();
+    renderShareLive(note, false);
+    if (shareDirty) scheduleSharePush();
+  } finally {
+    sharePushing = false;
+  }
+}
+
+async function ensureShare(note) {
+  if (note.shareToken) return note.shareToken;
+  const origin = shareOrigin();
+  if (!origin) throw new Error('no-origin');
+  const res = await fetch(origin + '/api/shares', {
+    method: 'POST',
+    headers: shareHeaders(),
+    body: JSON.stringify({
+      title: note.title,
+      bodyHtml: note.bodyHtml,
+      date: note.date,
+      section: note.section,
+      author: shareAuthor()
+    })
+  });
+  if (!res.ok) throw new Error('create-failed');
+  const data = await res.json();
+  note.shareToken = data.token;
+  note.shareRevision = data.revision || 1;
+  note.shareUpdatedBy = shareAuthor();
+  shareDirty = false;
+  saveState();
+  renderList({ preserveScroll: true });
+  renderShareLive(note, false);
+  startSharePoll();
+  return data.token;
+}
+
+function shareMessage(note, link) {
+  const text = plainShareText(note);
+  return link ? text + '\n\n' + link : text;
+}
+
+function paintSharePlatforms(note, link) {
+  const message = shareMessage(note, link);
+  const encoded = encodeURIComponent(message);
+  const title = encodeURIComponent(note.title.trim() || 'Folio note');
+  const items = [
+    ['copy', 'Copy', ''],
+    ['whatsapp', 'WhatsApp', 'https://wa.me/?text=' + encoded],
+    ['telegram', 'Telegram', link ? 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + title : 'https://t.me/share/url?url=&text=' + encoded],
+    ['email', 'Email', 'mailto:?subject=' + title + '&body=' + encoded],
+    ['messages', 'Messages', 'sms:?&body=' + encoded],
+    ['x', 'X', 'https://twitter.com/intent/tweet?text=' + encoded]
+  ];
+  let html = items.map(([id, label, href]) => {
+    if (id === 'copy') return '<button type="button" data-share="copy">Copy</button>';
+    return '<a data-share="' + id + '" href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+  }).join('');
+  if (navigator.share) html += '<button type="button" data-share="native">Other apps</button>';
+  $('share-platforms').innerHTML = html;
+}
+
+async function copyShareText() {
+  const text = $('share-link').value || '';
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Link copied');
+  } catch (err) {
+    $('share-link').focus();
+    $('share-link').select();
+    toast('Select the link to copy it');
+  }
+}
+
+function nativeShare() {
+  const note = activeNote();
+  if (!note || !navigator.share) return;
+  const link = $('share-link').value;
+  navigator.share({ title: note.title.trim() || 'Folio note', text: plainShareText(note), url: link || undefined }).catch(() => {});
+}
+
+async function openShareModal() {
+  const note = activeNote();
+  if (!note) return;
+  $('share-author').value = shareAuthor() === 'Someone' ? '' : shareAuthor();
+  $('share-status').textContent = 'Preparing a link…';
+  $('share-link').value = '';
+  $('share-platforms').innerHTML = '';
+  $('share-modal').dataset.open = 'true';
+  refreshIcons($('share-modal'));
+  try {
+    const token = await ensureShare(note);
+    const link = shareOrigin() + '/index.html?share=' + token;
+    $('share-link').value = link;
+    $('share-status').textContent = 'This link stays up to date when anyone saves.';
+    paintSharePlatforms(note, link);
+  } catch (err) {
+    const text = plainShareText(note);
+    $('share-link').value = text;
+    $('share-status').textContent = 'The share server is not reachable, so these apps send the note text. Open Folio on its website for a live link.';
+    paintSharePlatforms(note, '');
+  }
+}
+
+async function openSharedFromLocation() {
+  const token = shareTokenFromLocation();
+  if (!token) return;
+  try {
+    const origin = shareOrigin();
+    const res = await fetch(origin + '/api/shares/' + token, { headers: shareHeaders(), cache: 'no-store' });
+    if (!res.ok) {
+      toast('This shared note is unavailable.');
+      return;
+    }
+    const remote = await res.json();
+    let note = state.notes.find((item) => item.shareToken === remote.token);
+    if (!note) {
+      note = sanitizeNote({
+        section: remote.section,
+        title: remote.title,
+        bodyHtml: remote.bodyHtml,
+        date: remote.date,
+        updatedAt: remote.updatedAt,
+        shareToken: remote.token,
+        shareRevision: remote.revision
+      });
+      state.notes.unshift(note);
+    }
+    state.activeNoteId = note.id;
+    state.activeSection = note.section;
+    applyRemote(note, remote);
+    renderAll({ reveal: true });
+    if (window.innerWidth < 768) $('sidebar').classList.add('is-hidden');
+  } catch (err) {
+    toast('Could not open the shared note.');
+  }
+}
+
 function boot() {
   if (booted) return;
   booted = true;
@@ -1653,6 +1991,7 @@ function boot() {
   refreshIcons(document);
   syncThemeIcon();
   if (window.innerWidth < 768) showSidebar();
+  openSharedFromLocation();
 }
 
 document.addEventListener('DOMContentLoaded', boot);

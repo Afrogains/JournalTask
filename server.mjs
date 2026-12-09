@@ -2,12 +2,13 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cors, createShare, preflight, readShare, tokenFromPath, updateShare } from './lib/shares.mjs';
+import { cors, createShare, deleteShare, preflight, readShare, reportShare, reportTokenFromPath, tokenFromPath, updateShare } from './lib/shares.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT) || 8787;
 const files = new Map([
   ['/index.html', 'text/html; charset=utf-8'],
+  ['/privacy.html', 'text/html; charset=utf-8'],
   ['/app.js', 'text/javascript; charset=utf-8'],
   ['/tailwind.config.js', 'text/javascript; charset=utf-8']
 ]);
@@ -47,12 +48,17 @@ const server = createServer(async (req, res) => {
     const request = webRequest(req, body);
 
     const token = tokenFromPath(pathname);
-    if (req.method === 'OPTIONS' && (pathname === '/api/shares' || token)) {
+    const reportToken = reportTokenFromPath(pathname);
+    if (req.method === 'OPTIONS' && (pathname === '/api/shares' || token || reportToken)) {
       send(res, preflight(request));
       return;
     }
     if (req.method === 'POST' && pathname === '/api/shares') {
       send(res, cors(await createShare(request), request));
+      return;
+    }
+    if (reportToken && req.method === 'POST') {
+      send(res, cors(await reportShare(request, reportToken), request));
       return;
     }
     if (token && req.method === 'GET') {
@@ -61,6 +67,10 @@ const server = createServer(async (req, res) => {
     }
     if (token && req.method === 'PUT') {
       send(res, cors(await updateShare(request, token), request));
+      return;
+    }
+    if (token && req.method === 'DELETE') {
+      send(res, cors(await deleteShare(request, token), request));
       return;
     }
     if (req.method === 'GET' && /^\/share\/[A-Za-z0-9_-]{20,80}\/?$/.test(pathname)) {
@@ -84,5 +94,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log('Folio listening on http://127.0.0.1:' + port);
+  console.log('Note Sync listening on http://127.0.0.1:' + port);
 });

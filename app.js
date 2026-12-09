@@ -160,7 +160,7 @@ function getDefaultSampleNotes() {
         name: 'Flight_Itinerary_Scan.png',
         size: '86 KB',
         dataUrl: createSampleGraphicURI('scan', 'BOARDING AND ITINERARY RECEIPT', 'REF ABV-8842 · DECEMBER 2026'),
-        ocrText: 'BOARDING AND ITINERARY RECEIPT\nREF ABV-8842\nDECEMBER 2026\nPassenger Folio sample\nVerified scan'
+        ocrText: 'BOARDING AND ITINERARY RECEIPT\nREF ABV-8842\nDECEMBER 2026\nPassenger sample\nVerified scan'
       }]
     },
     {
@@ -1586,14 +1586,21 @@ function wireEvents() {
   });
   $('share-origin').addEventListener('change', () => {
     const value = $('share-origin').value.trim().replace(/\/$/, '');
-    if (value && !/^https?:\/\/[^\s/]+$/i.test(value)) {
-      toast('Enter a website address, such as https://example.com');
+    if (value && !/^https:\/\/[^\s/]+$/i.test(value)) {
+      toast('Enter a website address that starts with https');
       return;
     }
     localStorage.setItem(SHARE_ORIGIN_KEY, value);
     toast(value ? 'Share server saved' : 'Share server cleared');
   });
+  $('privacy-btn').addEventListener('click', () => { location.href = 'privacy.html'; });
   $('share-btn').addEventListener('click', () => { openShareModal().catch(() => toast('Could not prepare a share link.')); });
+  $('stop-share').addEventListener('click', () => { stopShare().catch(() => toast('Could not stop sharing.')); });
+  $('share-care').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-report]');
+    if (!button) return;
+    reportShare(button.dataset.report).catch(() => toast('Could not send the report.'));
+  });
   $('close-share').addEventListener('click', () => { $('share-modal').dataset.open = 'false'; });
   $('share-use-theirs').addEventListener('click', () => {
     const note = activeNote();
@@ -1700,7 +1707,7 @@ function shareOrigin() {
   if (host === 'localhost') {
     try {
       const saved = (localStorage.getItem(SHARE_ORIGIN_KEY) || '').trim().replace(/\/$/, '');
-      if (/^https?:\/\/[^\s/]+$/i.test(saved)) return saved;
+      if (/^https:\/\/[^\s/]+$/i.test(saved)) return saved;
     } catch (err) {}
   }
   return page;
@@ -1887,7 +1894,7 @@ function shareMessage(note, link) {
 function paintSharePlatforms(note, link) {
   const message = shareMessage(note, link);
   const encoded = encodeURIComponent(message);
-  const title = encodeURIComponent(note.title.trim() || 'Folio note');
+  const title = encodeURIComponent(note.title.trim() || 'Note Sync');
   const items = [
     ['copy', 'Copy', ''],
     ['whatsapp', 'WhatsApp', 'https://wa.me/?text=' + encoded],
@@ -1916,11 +1923,48 @@ async function copyShareText() {
   }
 }
 
+async function stopShare() {
+  const note = activeNote();
+  if (!note || !note.shareToken) return;
+  const origin = shareOrigin();
+  if (!origin) throw new Error('no-origin');
+  const res = await fetch(origin + '/api/shares/' + note.shareToken, { method: 'DELETE', headers: shareHeaders() });
+  if (!res.ok && res.status !== 404) throw new Error('stop-failed');
+  note.shareToken = null;
+  note.shareRevision = 0;
+  note.shareUpdatedBy = '';
+  shareDirty = false;
+  pendingRemote = null;
+  saveState();
+  renderList({ preserveScroll: true });
+  renderShareLive(note, false);
+  startSharePoll();
+  $('share-modal').dataset.open = 'false';
+  toast('Sharing stopped');
+}
+
+async function reportShare(reason) {
+  const note = activeNote();
+  if (!note || !note.shareToken) {
+    toast('Share the note before reporting it.');
+    return;
+  }
+  const origin = shareOrigin();
+  if (!origin) throw new Error('no-origin');
+  const res = await fetch(origin + '/api/shares/' + note.shareToken + '/report', {
+    method: 'POST',
+    headers: shareHeaders(),
+    body: JSON.stringify({ reason })
+  });
+  if (!res.ok) throw new Error('report-failed');
+  toast('Report sent');
+}
+
 function nativeShare() {
   const note = activeNote();
   if (!note || !navigator.share) return;
   const link = $('share-link').value;
-  navigator.share({ title: note.title.trim() || 'Folio note', text: plainShareText(note), url: link || undefined }).catch(() => {});
+  navigator.share({ title: note.title.trim() || 'Note Sync', text: plainShareText(note), url: link || undefined }).catch(() => {});
 }
 
 async function openShareModal() {
@@ -1930,6 +1974,7 @@ async function openShareModal() {
   $('share-status').textContent = 'Preparing a link…';
   $('share-link').value = '';
   $('share-platforms').innerHTML = '';
+  $('share-care').hidden = true;
   $('share-modal').dataset.open = 'true';
   refreshIcons($('share-modal'));
   try {
@@ -1937,12 +1982,14 @@ async function openShareModal() {
     const link = shareOrigin() + '/index.html?share=' + token;
     $('share-link').value = link;
     $('share-status').textContent = 'This link stays up to date when anyone saves.';
+    $('share-care').hidden = false;
     paintSharePlatforms(note, link);
   } catch (err) {
     const text = plainShareText(note);
     $('share-link').value = text;
-    $('share-status').textContent = 'The share server is not reachable, so these apps send the note text. Open Folio on its website for a live link.';
+    $('share-status').textContent = 'The share server is not reachable, so these apps send the note text. Open Note Sync on its website for a live link.';
     paintSharePlatforms(note, '');
+    $('share-care').hidden = true;
   }
 }
 

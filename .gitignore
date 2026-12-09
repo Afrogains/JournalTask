@@ -9,4 +9,10 @@ android/captures/
 android/.idea/
 *.apk
 !releases/folio-debug.apk
+!releases/note-sync.apk
+*.aab
+!releases/note-sync.aab
+android/keystore.properties
+android/*.jks
+android/*.keystore
 .DS_Store

@@ -5,13 +5,14 @@
   "engines": {
     "node": ">=24"
   },
-  "description": "Folio dual-workspace notes, including an Android test build.",
+  "description": "Note Sync dual-workspace notes, with Android builds for testing and for app stores.",
   "scripts": {
     "dev": "node server.mjs",
     "build": "node scripts/migrate.mjs",
     "www": "node scripts/prepare-www.mjs",
     "sync": "npm run www && cap sync android",
-    "apk": "npm run sync && cd android && ./gradlew assembleDebug --no-daemon"
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug --no-daemon",
+    "release": "npm run sync && cd android && ./gradlew assembleRelease bundleRelease --no-daemon"
   },
   "dependencies": {
     "@capacitor/android": "9.0.0",

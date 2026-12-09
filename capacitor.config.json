@@ -1,6 +1,6 @@
 {
   "appId": "com.afrogains.folio",
-  "appName": "Folio",
+  "appName": "Note Sync",
   "webDir": "www",
   "android": {
     "allowMixedContent": false

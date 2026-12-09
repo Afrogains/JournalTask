@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy · Note Sync</title>
+  <meta name="theme-color" content="#FAF9F6" />
+  <style>
+    :root { color-scheme: light; --paper: #FAF9F6; --ink: #1C1B19; --mute: #6F6A62; --clay: #E5E2DC; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 "Segoe UI", Helvetica, Arial, sans-serif; }
+    main { max-width: 40rem; margin: 0 auto; padding: 2.2rem 1.25rem 4rem; }
+    a { color: inherit; }
+    h1 { font-size: 1.8rem; letter-spacing: -0.03em; margin: 0.4rem 0 0.2rem; }
+    h2 { font-size: 1.05rem; margin: 1.6rem 0 0.35rem; }
+    p, li { color: var(--ink); }
+    .meta { color: var(--mute); font-size: 0.92rem; }
+    ul { padding-left: 1.15rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="index.html">Back to Note Sync</a>
+    <h1>Privacy</h1>
+    <p class="meta">9 December 2026. This page describes the Note Sync app, package com.afrogains.folio.</p>
+
+    <h2>Notes on your device</h2>
+    <p>Notes, pins, the theme, and a privacy PIN stay on the device in local storage. The PIN is stored as a hash. Photos and other files you attach stay on that device. Note Sync does not upload them.</p>
+
+    <h2>A note you share</h2>
+    <p>When you create a share link, Note Sync stores that note’s title, writing, date, Personal or Work section, and the name you type on edits. Anyone with the link can read that copy and save changes. Attachments are not part of the shared copy. Stop sharing deletes that copy from the server. A report on a shared note stores the link’s token and the reason you chose, so the note can be reviewed.</p>
+
+    <h2>Camera and scans</h2>
+    <p>The camera is used only when you scan a page. The picture is kept with the note on the device. The first time you recognize text, the recognition program may be downloaded from a public content network. The page you scan is not sent there.</p>
+
+    <h2>Backup</h2>
+    <p>If Android backup is turned on for this phone, Android may include the app’s on-device notes in that backup.</p>
+
+    <h2>What Note Sync does not do</h2>
+    <ul>
+      <li>No account is required.</li>
+      <li>Notes are not sold and are not used for advertising.</li>
+      <li>The app is not directed at children.</li>
+    </ul>
+
+    <h2>Contact</h2>
+    <p>Use the contact on the store listing for this app, or the project’s public source repository, Afrogains/JournalTask.</p>
+  </main>
+</body>
+</html>

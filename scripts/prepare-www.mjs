@@ -36,6 +36,7 @@ const lucideDest = path.join(vendorDir, 'lucide.min.js');
 execFileSync('curl', ['-fsSL', '-o', lucideDest, lucideUrl], { stdio: 'inherit' });
 
 copyFileSync(path.join(root, 'app.js'), path.join(www, 'app.js'));
+copyFileSync(path.join(root, 'privacy.html'), path.join(www, 'privacy.html'));
 
 let html = readFileSync(path.join(root, 'index.html'), 'utf8');
 const cdnStart = html.indexOf('  <script src="https://cdn.tailwindcss.com"></script>');

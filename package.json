@@ -1,0 +1,28 @@
+{
+  "name": "folio",
+  "private": true,
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "description": "Note Sync dual-workspace notes, with Android builds for testing and for app stores.",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "node scripts/migrate.mjs",
+    "www": "node scripts/prepare-www.mjs",
+    "sync": "npm run www && cap sync android",
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug --no-daemon",
+    "release": "npm run sync && cd android && ./gradlew assembleRelease bundleRelease --no-daemon"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.0.0",
+    "@capacitor/core": "9.0.0",
+    "@electric-sql/pglite": "^0.3.14",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.0.0",
+    "@fontsource/inter": "5.2.8",
+    "tailwindcss": "3.4.17"
+  }
+}

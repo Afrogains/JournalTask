@@ -117,6 +117,15 @@
       display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; padding: 0.28rem;
       background: var(--paper); border: 1px solid var(--ink); border-radius: 0.95rem;
     }
+    .pinned-tab {
+      width: 100%; margin-top: 0.45rem; display: flex; align-items: center; gap: 0.45rem;
+      border: 1px solid var(--ink); background: var(--paper); color: var(--ink);
+      border-radius: 0.95rem; padding: 0.72rem 0.85rem; font-weight: 650; letter-spacing: -0.02em;
+    }
+    .pinned-tab .seg-state { margin-left: auto; }
+    .pinned-tab .count { color: var(--mute); }
+    .pinned-tab.is-on { background: var(--ink); color: var(--paper); }
+    .pinned-tab.is-on .seg-state, .pinned-tab.is-on .count { color: var(--paper); }
     .seg {
       position: relative; border: 1px solid var(--clay); background: var(--stone); border-radius: 0.75rem;
       padding: 0.62rem 0.7rem 0.55rem; color: var(--mute); display: flex; flex-direction: column;
@@ -143,10 +152,17 @@
     .fold-body .note-card { width: calc(100% - 0.55rem); margin-left: 0.2rem; }
     .note-card {
       width: calc(100% - 0.8rem); margin: 0.15rem 0.4rem; text-align: left; border: 1px solid transparent;
-      background: transparent; border-radius: 0.9rem; padding: 0.7rem 0.75rem; display: block; color: inherit;
+      background: transparent; border-radius: 0.9rem; padding: 0.2rem 0.25rem 0.2rem 0.15rem; display: flex; align-items: center; color: inherit;
     }
     .note-card:hover { background: color-mix(in srgb, var(--paper) 72%, transparent); }
     .note-card.is-active { background: var(--paper); border-color: var(--clay); }
+    .note-open { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: inherit; padding: 0.5rem 0.45rem; border-radius: 0.7rem; }
+    .note-pin {
+      width: 2.1rem; height: 2.1rem; flex: none; border: 0; background: transparent; color: var(--mute);
+      border-radius: 0.65rem; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .note-pin[aria-pressed="true"] { color: var(--ink); background: var(--stone); }
+    #pin-btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
     .note-title { display: block; font-weight: 590; font-size: 0.95rem; letter-spacing: -0.02em; }
     .note-preview { display: block; margin-top: 0.2rem; color: var(--mute); font-size: 0.8rem; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .note-meta { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.4rem; color: var(--mute); font-size: 11px; }
@@ -282,6 +298,7 @@
       <button type="button" class="pill" data-scope="work">Work</button>
       <button type="button" class="pill" data-scope="personal">Personal</button>
       <button type="button" class="pill" data-scope="scans">Has Scans</button>
+      <button type="button" class="pill" data-scope="pinned">Pinned</button>
     </div>
     <div id="shell">
       <aside id="sidebar">
@@ -299,6 +316,12 @@
               <span class="count" id="count-work"></span>
             </button>
           </div>
+          <button type="button" class="pinned-tab" id="tab-pinned" aria-pressed="false">
+            <i data-lucide="pin" class="w-4 h-4"></i>
+            <span>Pinned</span>
+            <span class="seg-state" id="pinned-state">Switch</span>
+            <span class="count" id="count-pinned">0</span>
+          </button>
         </div>
         <div id="workspace-lock" data-open="false">
           <i data-lucide="lock" class="w-5 h-5 mx-auto"></i>
@@ -332,7 +355,7 @@
             <button type="button" class="tool" data-cmd="list" title="Bullet list" aria-label="Bullet list"><i data-lucide="list" class="w-4 h-4"></i></button>
             <button type="button" class="tool" data-cmd="check" title="Checklist" aria-label="Checklist"><i data-lucide="list-checks" class="w-4 h-4"></i></button>
             <span class="flex-1"></span>
-            <button type="button" id="pin-btn" class="tool" title="Pin in this quarter" aria-label="Pin in this quarter" aria-pressed="false"><i data-lucide="pin" class="w-4 h-4"></i></button>
+            <button type="button" id="pin-btn" class="quiet text-xs" title="Pin this note" aria-label="Pin this note" aria-pressed="false">Pin</button>
             <button type="button" id="lock-note-btn" class="tool" title="Lock note" aria-label="Lock note"><i data-lucide="lock" class="w-4 h-4"></i></button>
             <button type="button" id="share-btn" class="quiet text-xs">Share</button>
             <button type="button" id="move-btn" class="quiet text-xs">Move to Work</button>

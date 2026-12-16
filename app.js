@@ -194,20 +194,6 @@ function sanitizeNote(raw) {
   };
 }
 
-function enforcePinLimit(notes) {
-  const groups = new Map();
-  notes.forEach((note) => {
-    if (!note.pinnedAt) return;
-    const key = note.section + ':' + quarterInfo(note.date).sortKey;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(note);
-  });
-  groups.forEach((list) => {
-    list.sort((a, b) => b.pinnedAt - a.pinnedAt);
-    list.slice(3).forEach((note) => { note.pinnedAt = null; });
-  });
-}
-
 function findNote(id) {
   return state.notes.find((note) => note.id === id) || null;
 }
@@ -275,7 +261,7 @@ function loadState() {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (!raw || !Array.isArray(raw.notes)) throw new Error('empty');
     state.notes = raw.notes.map(sanitizeNote);
-    state.activeSection = raw.activeSection === 'work' ? 'work' : 'personal';
+    state.activeSection = raw.activeSection === 'work' || raw.activeSection === 'pinned' ? raw.activeSection : 'personal';
     state.activeNoteId = raw.activeNoteId || null;
     state.cleanDesk = !!raw.cleanDesk;
     state.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : null;
@@ -286,16 +272,32 @@ function loadState() {
   } catch (err) {
     blankState();
   }
-  enforcePinLimit(state.notes);
   normalizeSelection();
+}
+
+function pinnedNotes() {
+  return state.notes.filter((note) => note.pinnedAt).sort((a, b) => b.pinnedAt - a.pinnedAt);
+}
+
+function visibleNotes() {
+  const pool = state.searchQuery
+    ? searchResults()
+    : (state.activeSection === 'pinned' ? pinnedNotes() : notesIn(state.activeSection));
+  return pool.filter((note) => !noteConcealed(note));
 }
 
 function normalizeSelection() {
   if (state.cleanDesk && state.activeSection === 'personal') state.activeSection = 'work';
   const current = activeNote();
+  if (state.activeSection === 'pinned') {
+    if (!current || !current.pinnedAt || noteConcealed(current)) {
+      const visible = visibleNotes()[0];
+      state.activeNoteId = visible ? visible.id : null;
+    }
+    return;
+  }
   if (!current || noteConcealed(current)) {
-    const pool = state.searchQuery ? searchResults() : notesIn(state.activeSection);
-    const visible = pool.find((note) => !noteConcealed(note));
+    const visible = visibleNotes()[0];
     state.activeNoteId = visible ? visible.id : null;
     if (visible) state.activeSection = visible.section;
   }
@@ -306,16 +308,6 @@ async function hashPin(pin) {
   const bytes = new TextEncoder().encode('folio-pin-v1:' + pin);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function pinnedPeers(note) {
-  const key = quarterInfo(note.date).sortKey;
-  return state.notes.filter((other) =>
-    other.id !== note.id &&
-    other.section === note.section &&
-    other.pinnedAt &&
-    quarterInfo(other.date).sortKey === key
-  );
 }
 
 const openFolds = { years: new Set(), quarters: new Set() };
@@ -401,6 +393,7 @@ function searchResults() {
     if (state.searchScope === 'work' && note.section !== 'work') return false;
     if (state.searchScope === 'personal' && note.section !== 'personal') return false;
     if (state.searchScope === 'scans' && !hasScan(note)) return false;
+    if (state.searchScope === 'pinned' && !note.pinnedAt) return false;
     return haystack(note).includes(q);
   }).sort((a, b) => (a.date < b.date ? 1 : -1));
 }
@@ -436,10 +429,7 @@ function commitEditor(options) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) note.date = nextDate;
   else $('note-date').value = note.date;
   note.updatedAt = new Date().toISOString();
-  if (note.pinnedAt && quarterInfo(previousDate).sortKey !== quarterInfo(note.date).sortKey && pinnedPeers(note).length >= 3) {
-    note.pinnedAt = null;
-    toast(quarterInfo(note.date).label + ' already has 3 pins. This note was unpinned.');
-  } else if (!quiet && previousDate !== note.date) {
+  if (!quiet && previousDate !== note.date) {
     toast('Curated under ' + quarterInfo(note.date).label);
   }
   if (previousDate !== note.date) revealFold(note);
@@ -460,20 +450,26 @@ function scheduleSave() {
 function renderChrome() {
   const personal = notesIn('personal').length;
   const work = notesIn('work').length;
+  const pinned = pinnedNotes().filter((note) => !noteConcealed(note)).length;
   $('count-personal').textContent = state.cleanDesk ? '' : String(personal);
   $('count-work').textContent = String(work);
+  $('count-pinned').textContent = String(pinned);
   const searching = state.searchQuery.trim().length > 0;
-  const here = state.activeSection === 'work' ? 'Work' : 'Personal';
+  const here = state.activeSection === 'work' ? 'Work' : (state.activeSection === 'pinned' ? 'Pinned' : 'Personal');
   const personalOn = state.activeSection === 'personal' && !searching;
   const workOn = state.activeSection === 'work' && !searching;
+  const pinnedOn = state.activeSection === 'pinned' && !searching;
   $('tab-personal').classList.toggle('is-on', personalOn);
   $('tab-work').classList.toggle('is-on', workOn);
+  $('tab-pinned').classList.toggle('is-on', pinnedOn);
+  $('tab-pinned').setAttribute('aria-pressed', String(pinnedOn));
   $('tab-personal').classList.toggle('is-disabled', state.cleanDesk);
   $('tab-personal').setAttribute('aria-selected', String(personalOn));
   $('tab-work').setAttribute('aria-selected', String(workOn));
   $('section-status').textContent = searching ? 'Searching Personal and Work' : 'You are in ' + here;
   $('personal-state').textContent = searching ? '' : (personalOn ? 'Current' : 'Switch');
   $('work-state').textContent = searching ? '' : (workOn ? 'Current' : 'Switch');
+  $('pinned-state').textContent = searching ? '' : (pinnedOn ? 'Current' : 'Switch');
   $('clean-desk-btn').setAttribute('aria-pressed', String(state.cleanDesk));
   $('clean-desk-btn').title = state.cleanDesk ? 'Clean Desk is on' : 'Clean Desk';
   $('search-filters').dataset.open = searching ? 'true' : 'false';
@@ -482,11 +478,11 @@ function renderChrome() {
   document.querySelectorAll('#search-filters .pill').forEach((pill) => {
     pill.classList.toggle('is-on', pill.dataset.scope === state.searchScope);
   });
-  const lockedHere = workspaceLocked(state.activeSection) && !searching;
+  const lockedHere = state.activeSection !== 'pinned' && workspaceLocked(state.activeSection) && !searching;
   $('workspace-lock').dataset.open = lockedHere ? 'true' : 'false';
   $('workspace-lock-copy').textContent = (state.activeSection === 'work' ? 'Work' : 'Personal') + ' is locked.';
   $('notes-scroll').style.display = lockedHere ? 'none' : '';
-  $('new-note-btn').style.display = lockedHere || searching ? 'none' : '';
+  $('new-note-btn').style.display = lockedHere || searching || state.activeSection === 'pinned' ? 'none' : '';
   $('lock-personal').checked = !!state.workspaceLocks.personal;
   $('lock-work').checked = !!state.workspaceLocks.work;
   $('pin-status').textContent = state.pinHash
@@ -496,27 +492,38 @@ function renderChrome() {
   $('set-pin-btn').textContent = state.pinHash ? 'Change PIN' : 'Set PIN';
 }
 
-function cardMarkup(note, query) {
+function pinControl(note) {
+  if (noteConcealed(note)) return '';
+  const on = note.pinnedAt ? 'true' : 'false';
+  const label = note.pinnedAt ? 'Unpin note' : 'Pin note';
+  return '<button type="button" class="note-pin" data-pin="' + note.id + '" aria-pressed="' + on + '" aria-label="' + label + '" title="' + label + '"><i data-lucide="pin" class="w-4 h-4"></i></button>';
+}
+
+function cardMarkup(note, query, options) {
   const info = quarterInfo(note.date);
   const active = note.id === state.activeNoteId ? ' is-active' : '';
+  const showHome = options && options.showHome;
+  let body;
   if (noteConcealed(note)) {
-    return '<button type="button" class="note-card is-concealed' + active + '" data-id="' + note.id + '">' +
-      '<span class="badge">Personal</span><span class="skeleton"></span><span class="skeleton short"></span>' +
-      '<span class="note-meta"><span class="badge">' + escapeHTML(info.label) + '</span> Concealed</span></button>';
+    body = '<span class="badge">Personal</span><span class="skeleton"></span><span class="skeleton short"></span>' +
+      '<span class="note-meta"><span class="badge">' + escapeHTML(info.label) + '</span> Concealed</span>';
+  } else {
+    const locked = noteLocked(note);
+    const title = locked ? 'Locked note' : (note.title.trim() || 'Untitled');
+    const preview = locked ? 'Enter the PIN to read this note' : (plainText(note.bodyHtml) || 'No text yet');
+    const pin = note.pinnedAt ? '<span class="badge">Pinned</span>' : '';
+    const lock = note.locked ? '<i data-lucide="lock" class="w-3 h-3"></i>' : '';
+    const badges = query || showHome
+      ? '<span class="badge">' + (note.section === 'work' ? 'Work' : 'Personal') + '</span><span class="badge">' + escapeHTML(info.label) + '</span>'
+      : '<span>' + escapeHTML(formatDay(note.date)) + '</span>';
+    const shared = note.shareToken ? '<span class="badge">Shared</span>' : '';
+    body = '<span class="note-title">' + highlight(title, locked ? '' : query) + '</span>' +
+      '<span class="note-preview">' + highlight(preview, locked ? '' : query) + '</span>' +
+      '<span class="note-meta">' + badges + shared + pin + lock + '</span>';
   }
-  const locked = noteLocked(note);
-  const title = locked ? 'Locked note' : (note.title.trim() || 'Untitled');
-  const preview = locked ? 'Enter the PIN to read this note' : (plainText(note.bodyHtml) || 'No text yet');
-  const pin = note.pinnedAt ? '<i data-lucide="pin" class="w-3 h-3"></i>' : '';
-  const lock = note.locked ? '<i data-lucide="lock" class="w-3 h-3"></i>' : '';
-  const badges = query
-    ? '<span class="badge">' + (note.section === 'work' ? 'Work' : 'Personal') + '</span><span class="badge">' + escapeHTML(info.label) + '</span>'
-    : '<span>' + escapeHTML(formatDay(note.date)) + '</span>';
-  const shared = note.shareToken ? '<span class="badge">Shared</span>' : '';
-  return '<button type="button" class="note-card' + active + '" data-id="' + note.id + '">' +
-    '<span class="note-title">' + highlight(title, locked ? '' : query) + '</span>' +
-    '<span class="note-preview">' + highlight(preview, locked ? '' : query) + '</span>' +
-    '<span class="note-meta">' + badges + shared + pin + lock + '</span></button>';
+  return '<div class="note-card' + (noteConcealed(note) ? ' is-concealed' : '') + active + '" data-id="' + note.id + '">' +
+    '<button type="button" class="note-open" data-id="' + note.id + '">' + body + '</button>' +
+    pinControl(note) + '</div>';
 }
 
 function renderList(options) {
@@ -532,6 +539,16 @@ function renderList(options) {
       html = '<p class="px-4 py-8 text-sm text-mute">No notes match this search.</p>';
     } else {
       html = results.map((note) => cardMarkup(note, query)).join('');
+    }
+  } else if (state.activeSection === 'pinned') {
+    const pinned = pinnedNotes();
+    const visible = pinned.filter((note) => !noteConcealed(note));
+    if (!visible.length) {
+      html = '<p class="px-4 py-8 text-sm text-mute">' + (pinned.length
+        ? 'Personal pins stay hidden while Clean Desk is on.'
+        : 'No pinned notes yet. Pin one from Personal or Work.') + '</p>';
+    } else {
+      html = visible.map((note) => cardMarkup(note, '', { showHome: true })).join('');
     }
   } else if (!workspaceLocked(state.activeSection)) {
     if (options && options.reveal) revealFold(activeNote());
@@ -604,11 +621,14 @@ function renderEditor() {
   const note = activeNote();
   if (!note || noteConcealed(note)) {
     concealEditorFields();
-    const emptyWorkspace = !state.searchQuery && !notesIn(state.activeSection).length;
-    $('empty-title').textContent = emptyWorkspace ? 'A blank workspace' : 'No note selected';
-    $('empty-copy').textContent = emptyWorkspace
-      ? 'Notes you write stay on this device. Create one to begin.'
-      : 'Choose a note, or start a new one in this workspace.';
+    const inPinned = state.activeSection === 'pinned' && !state.searchQuery;
+    const emptyWorkspace = !state.searchQuery && !inPinned && !notesIn(state.activeSection).length;
+    $('empty-title').textContent = inPinned ? 'Pinned notes' : (emptyWorkspace ? 'A blank workspace' : 'No note selected');
+    $('empty-copy').textContent = inPinned
+      ? 'Pin a note from Personal or Work and it stays in this section.'
+      : (emptyWorkspace
+        ? 'Notes you write stay on this device. Create one to begin.'
+        : 'Choose a note, or start a new one in this workspace.');
     $('empty-state').dataset.open = 'true';
     $('note-gate').dataset.open = 'false';
     $('editor-wrap').dataset.open = 'false';
@@ -643,8 +663,10 @@ function renderEditor() {
   $('note-body').innerHTML = note.bodyHtml;
   $('note-body').classList.toggle('is-empty', !plainText(note.bodyHtml));
   $('move-btn').textContent = note.section === 'personal' ? 'Move to Work' : 'Move to Personal';
+  $('pin-btn').textContent = note.pinnedAt ? 'Pinned' : 'Pin';
   $('pin-btn').setAttribute('aria-pressed', note.pinnedAt ? 'true' : 'false');
-  $('pin-btn').title = note.pinnedAt ? 'Unpin' : 'Pin in this quarter';
+  $('pin-btn').title = note.pinnedAt ? 'Unpin this note' : 'Pin this note';
+  $('pin-btn').setAttribute('aria-label', note.pinnedAt ? 'Unpin this note' : 'Pin this note');
   $('lock-note-btn').title = note.locked ? 'Remove lock' : 'Lock note';
   renderAttachments(note);
   renderShareLive(note, !!pendingRemote && pendingRemote.token === note.shareToken);
@@ -681,7 +703,7 @@ function openNote(id) {
     });
     return;
   }
-  state.activeSection = note.section;
+  if (state.activeSection !== 'pinned') state.activeSection = note.section;
   state.activeNoteId = note.id;
   saveState();
   renderAll({ reveal: true });
@@ -701,13 +723,14 @@ function setSection(section) {
   state.searchQuery = '';
   $('search-input').value = '';
   state.activeSection = section;
-  if (workspaceLocked(section)) {
+  if (section !== 'pinned' && workspaceLocked(section)) {
     state.activeNoteId = null;
     saveState();
     renderAll();
     return;
   }
-  const first = notesIn(section).slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const pool = section === 'pinned' ? pinnedNotes() : notesIn(section);
+  const first = pool.find((note) => !noteConcealed(note));
   state.activeNoteId = first ? first.id : null;
   saveState();
   renderAll({ reveal: true });
@@ -745,22 +768,25 @@ function createNote() {
   $('note-title').focus();
 }
 
+function togglePinId(id) {
+  const note = findNote(id);
+  if (!note || noteConcealed(note)) return;
+  if (editorOpen() && activeNote() && activeNote().id === note.id) commitEditor({ quiet: true });
+  if (note.pinnedAt) {
+    note.pinnedAt = null;
+    toast('Removed from Pinned');
+  } else {
+    note.pinnedAt = Date.now();
+    toast('Added to Pinned');
+  }
+  saveState();
+  renderAll({ preserveScroll: true });
+}
+
 function togglePin() {
   const note = activeNote();
   if (!note || !editorOpen()) return;
-  commitEditor({ quiet: true });
-  if (note.pinnedAt) {
-    note.pinnedAt = null;
-    toast('Unpinned');
-  } else if (pinnedPeers(note).length >= 3) {
-    toast(quarterInfo(note.date).label + ' already has 3 pinned notes.');
-    return;
-  } else {
-    note.pinnedAt = Date.now();
-    toast('Pinned to the top of ' + quarterInfo(note.date).label);
-  }
-  saveState();
-  renderAll();
+  togglePinId(note.id);
 }
 
 function moveNote() {
@@ -770,22 +796,18 @@ function moveNote() {
   const dest = note.section === 'personal' ? 'work' : 'personal';
   if (dest === 'personal' && state.cleanDesk) {
     note.section = dest;
-    if (note.pinnedAt && pinnedPeers(note).length >= 3) note.pinnedAt = null;
-    state.activeSection = 'work';
-    state.activeNoteId = null;
+    if (state.activeSection !== 'pinned') {
+      state.activeSection = 'work';
+      state.activeNoteId = null;
+    }
     saveState();
     renderAll();
     toast('Moved to Personal. Clean Desk is concealing it.');
     return;
   }
   note.section = dest;
-  if (note.pinnedAt && pinnedPeers(note).length >= 3) {
-    note.pinnedAt = null;
-    toast('Moved to ' + (dest === 'work' ? 'Work' : 'Personal') + ' and unpinned. That quarter already has 3 pins.');
-  } else {
-    toast('Moved to ' + (dest === 'work' ? 'Work' : 'Personal'));
-  }
-  state.activeSection = dest;
+  toast('Moved to ' + (dest === 'work' ? 'Work' : 'Personal'));
+  if (state.activeSection !== 'pinned') state.activeSection = dest;
   saveState();
   renderAll({ reveal: true });
 }
@@ -800,7 +822,8 @@ function deleteNote() {
     onOk: () => {
       state.notes = state.notes.filter((item) => item.id !== note.id);
       session.notes.delete(note.id);
-      const next = notesIn(state.activeSection).slice().sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+      const pool = state.activeSection === 'pinned' ? pinnedNotes() : notesIn(state.activeSection);
+      const next = pool.find((item) => !noteConcealed(item));
       state.activeNoteId = next ? next.id : null;
       saveState();
       renderAll({ reveal: true });
@@ -825,7 +848,13 @@ function closeConfirm() {
 function setCleanDesk(on) {
   if (editorOpen()) commitEditor({ quiet: true });
   state.cleanDesk = on;
-  if (on) {
+  if (on && state.activeSection === 'pinned') {
+    const current = activeNote();
+    if (!current || current.section === 'personal') {
+      const next = pinnedNotes().find((note) => note.section !== 'personal');
+      state.activeNoteId = next ? next.id : null;
+    }
+  } else if (on) {
     const current = activeNote();
     if (!current || current.section === 'personal') {
       state.activeSection = 'work';
@@ -1297,6 +1326,7 @@ function wireEvents() {
   });
   $('tab-personal').addEventListener('click', () => setSection('personal'));
   $('tab-work').addEventListener('click', () => setSection('work'));
+  $('tab-pinned').addEventListener('click', () => setSection('pinned'));
   $('new-note-btn').addEventListener('click', createNote);
   $('notes-scroll').addEventListener('click', (event) => {
     const yearBtn = event.target.closest('[data-year]');
@@ -1313,6 +1343,11 @@ function wireEvents() {
       if (openFolds.quarters.has(key)) openFolds.quarters.delete(key);
       else openFolds.quarters.add(key);
       renderList({ preserveScroll: true });
+      return;
+    }
+    const pinBtn = event.target.closest('[data-pin]');
+    if (pinBtn) {
+      togglePinId(pinBtn.dataset.pin);
       return;
     }
     const card = event.target.closest('.note-card');
@@ -1639,7 +1674,7 @@ function applyRemote(note, remote) {
   saveState();
   revealFold(note);
   if (activeNote() && activeNote().id === note.id) {
-    state.activeSection = note.section;
+    if (state.activeSection !== 'pinned') state.activeSection = note.section;
     $('note-title').value = note.title;
     autosizeTitle();
     $('note-date').value = note.date;

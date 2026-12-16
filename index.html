@@ -185,6 +185,20 @@
       font-size: clamp(1.6rem, 3vw, 2rem); font-weight: 600; letter-spacing: -0.035em; padding: 0; line-height: 1.2;
     }
     #note-body { outline: none; min-height: 14rem; line-height: 1.65; font-size: 1.02rem; padding-top: 0.35rem; }
+    #note-body u { text-decoration: underline; text-underline-offset: 0.12em; }
+    .color-menu { position: relative; }
+    #color-btn { position: relative; }
+    .color-mark { position: absolute; left: 0.42rem; right: 0.42rem; bottom: 0.28rem; height: 2px; border-radius: 999px; background: var(--ink); pointer-events: none; }
+    .color-pop {
+      display: none; position: absolute; top: calc(100% + 0.35rem); left: 0; z-index: 30;
+      width: 11.6rem; padding: 0.45rem; gap: 0.35rem; flex-wrap: wrap;
+      background: var(--raise); border: 1px solid var(--clay); border-radius: 0.8rem;
+    }
+    .color-pop[data-open="true"] { display: flex; }
+    .swatch { width: 1.4rem; height: 1.4rem; border-radius: 999px; border: 1px solid var(--clay); padding: 0; }
+    .swatch.is-default { background: linear-gradient(135deg, var(--ink) 46%, var(--paper) 47% 53%, var(--ink) 54%); }
+    .swatch-custom { width: 1.4rem; height: 1.4rem; border-radius: 999px; overflow: hidden; border: 1px solid var(--clay); display: inline-flex; }
+    .swatch-custom input { width: 1.8rem; height: 1.8rem; border: 0; padding: 0; background: transparent; cursor: pointer; }
     #note-body.is-empty:before { content: 'Start writing…'; color: var(--mute); }
     #note-body h1 { font-size: 1.45rem; font-weight: 650; letter-spacing: -0.03em; margin: 0.9rem 0 0.35rem; }
     #note-body h2 { font-size: 1.15rem; font-weight: 620; margin: 0.8rem 0 0.3rem; }
@@ -351,6 +365,24 @@
             <button type="button" id="back-btn" class="tool" aria-label="Back to notes"><i data-lucide="chevron-left" class="w-5 h-5"></i></button>
             <button type="button" class="tool" data-cmd="bold" title="Bold" aria-label="Bold"><i data-lucide="bold" class="w-4 h-4"></i></button>
             <button type="button" class="tool" data-cmd="italic" title="Italic" aria-label="Italic"><i data-lucide="italic" class="w-4 h-4"></i></button>
+            <button type="button" class="tool" data-cmd="underline" title="Underline" aria-label="Underline"><i data-lucide="underline" class="w-4 h-4"></i></button>
+            <div class="color-menu">
+              <button type="button" id="color-btn" class="tool" title="Font color" aria-label="Font color" aria-expanded="false" aria-controls="color-pop">
+                <i data-lucide="palette" class="w-4 h-4"></i>
+                <span id="color-mark"></span>
+              </button>
+              <div id="color-pop" class="color-pop" data-open="false" role="menu" aria-label="Font color">
+                <button type="button" class="swatch is-default" data-color="" aria-label="Default color"></button>
+                <button type="button" class="swatch" data-color="#1C1B19" style="background:#1C1B19" aria-label="Charcoal"></button>
+                <button type="button" class="swatch" data-color="#F3F2EE" style="background:#F3F2EE" aria-label="Soft white"></button>
+                <button type="button" class="swatch" data-color="#8C5A3C" style="background:#8C5A3C" aria-label="Clay"></button>
+                <button type="button" class="swatch" data-color="#3E6B4F" style="background:#3E6B4F" aria-label="Moss"></button>
+                <button type="button" class="swatch" data-color="#2E5E73" style="background:#2E5E73" aria-label="Sea"></button>
+                <button type="button" class="swatch" data-color="#8C3E4A" style="background:#8C3E4A" aria-label="Wine"></button>
+                <button type="button" class="swatch" data-color="#8A6B2E" style="background:#8A6B2E" aria-label="Gold"></button>
+                <label class="swatch-custom" title="Custom color"><input id="font-color-input" type="color" value="#8C3E4A" aria-label="Custom font color"></label>
+              </div>
+            </div>
             <button type="button" class="tool" data-cmd="heading" title="Heading" aria-label="Heading"><i data-lucide="heading-1" class="w-4 h-4"></i></button>
             <button type="button" class="tool" data-cmd="list" title="Bullet list" aria-label="Bullet list"><i data-lucide="list" class="w-4 h-4"></i></button>
             <button type="button" class="tool" data-cmd="check" title="Checklist" aria-label="Checklist"><i data-lucide="list-checks" class="w-4 h-4"></i></button>

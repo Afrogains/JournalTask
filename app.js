@@ -109,11 +109,36 @@ function checkList(items) {
   ).join('') + '</ul>';
 }
 
-const ALLOWED_TAGS = new Set(['P', 'BR', 'H1', 'H2', 'H3', 'STRONG', 'B', 'EM', 'I', 'UL', 'OL', 'LI', 'SPAN', 'DIV']);
+const ALLOWED_TAGS = new Set(['P', 'BR', 'H1', 'H2', 'H3', 'STRONG', 'B', 'EM', 'I', 'U', 'UL', 'OL', 'LI', 'SPAN', 'DIV']);
+
+function safeColor(value) {
+  const raw = String(value || '').trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(raw);
+  if (hex) {
+    return hex[1].length === 3 ? '#' + hex[1].split('').map((ch) => ch + ch).join('') : raw;
+  }
+  const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(raw);
+  if (!rgb) return '';
+  const nums = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  if (nums.some((num) => num > 255)) return '';
+  return 'rgb(' + nums.join(', ') + ')';
+}
+
+function colorFromStyle(style) {
+  const match = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(String(style || ''));
+  return match ? safeColor(match[1]) : '';
+}
 
 function sanitizeHtml(html) {
   const doc = new DOMParser().parseFromString('<div>' + String(html || '') + '</div>', 'text/html');
   const root = doc.body;
+  root.querySelectorAll('font').forEach((el) => {
+    const span = doc.createElement('span');
+    const color = safeColor(el.getAttribute('color') || '');
+    if (color) span.setAttribute('style', 'color: ' + color);
+    while (el.firstChild) span.appendChild(el.firstChild);
+    el.replaceWith(span);
+  });
   let dirty = true;
   let guard = 0;
   while (dirty && guard < 12) {
@@ -127,10 +152,12 @@ function sanitizeHtml(html) {
     });
   }
   root.querySelectorAll('*').forEach((el) => {
+    const color = colorFromStyle(el.getAttribute('style'));
     if (el.tagName === 'LI') {
       const checked = el.getAttribute('data-checked') === 'true' ? 'true' : 'false';
       [...el.attributes].forEach((attr) => el.removeAttribute(attr.name));
       el.setAttribute('data-checked', checked);
+      if (color) el.setAttribute('style', 'color: ' + color);
       return;
     }
     if (el.tagName === 'UL') {
@@ -148,10 +175,15 @@ function sanitizeHtml(html) {
         el.setAttribute('contenteditable', 'false');
       } else if (isText) {
         el.className = 'check-text';
+      } else if (color) {
+        el.setAttribute('style', 'color: ' + color);
       }
       return;
     }
     [...el.attributes].forEach((attr) => el.removeAttribute(attr.name));
+    if (color && ['U', 'STRONG', 'B', 'EM', 'I', 'P', 'DIV', 'H1', 'H2', 'H3'].includes(el.tagName)) {
+      el.setAttribute('style', 'color: ' + color);
+    }
   });
   return root.innerHTML;
 }
@@ -1032,6 +1064,10 @@ function applyCommand(cmd) {
   body.focus();
   if (cmd === 'bold') document.execCommand('bold');
   if (cmd === 'italic') document.execCommand('italic');
+  if (cmd === 'underline') {
+    document.execCommand('styleWithCSS', false, false);
+    document.execCommand('underline');
+  }
   if (cmd === 'heading') {
     const block = document.queryCommandValue('formatBlock');
     document.execCommand('formatBlock', false, /h1/i.test(block) ? 'P' : 'H1');
@@ -1040,6 +1076,30 @@ function applyCommand(cmd) {
   if (cmd === 'check') {
     document.execCommand('insertHTML', false, checkList([['List item', false]]));
   }
+  body.classList.toggle('is-empty', !plainText(body.innerHTML));
+  scheduleSave();
+}
+
+function closeColorPop() {
+  $('color-pop').dataset.open = 'false';
+  $('color-btn').setAttribute('aria-expanded', 'false');
+}
+
+function paintColorMark() {
+  let value = '';
+  try { value = document.queryCommandValue('foreColor'); } catch (err) { value = ''; }
+  const color = safeColor(value);
+  $('color-mark').style.background = color || 'var(--ink)';
+}
+
+function applyFontColor(color, keepOpen) {
+  const body = $('note-body');
+  body.focus();
+  document.execCommand('styleWithCSS', false, true);
+  const safe = safeColor(color);
+  document.execCommand('foreColor', false, safe || 'inherit');
+  $('color-mark').style.background = safe || 'var(--ink)';
+  if (!keepOpen) closeColorPop();
   body.classList.toggle('is-empty', !plainText(body.innerHTML));
   scheduleSave();
 }
@@ -1387,9 +1447,29 @@ function wireEvents() {
     scheduleSave();
   });
   $('note-date').addEventListener('change', () => commitEditor());
+  document.querySelector('#editor-wrap').addEventListener('mousedown', (event) => {
+    if (event.target.closest('[data-cmd], #color-btn, [data-color]')) event.preventDefault();
+  });
   document.querySelectorAll('[data-cmd]').forEach((button) => {
     button.addEventListener('click', () => applyCommand(button.dataset.cmd));
   });
+  $('color-btn').addEventListener('click', () => {
+    const open = $('color-pop').dataset.open !== 'true';
+    $('color-pop').dataset.open = open ? 'true' : 'false';
+    $('color-btn').setAttribute('aria-expanded', String(open));
+    refreshIcons($('color-pop'));
+  });
+  $('color-pop').addEventListener('click', (event) => {
+    const swatch = event.target.closest('[data-color]');
+    if (!swatch) return;
+    applyFontColor(swatch.dataset.color);
+  });
+  $('font-color-input').addEventListener('input', () => applyFontColor($('font-color-input').value, true));
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.color-menu')) closeColorPop();
+  });
+  $('note-body').addEventListener('keyup', paintColorMark);
+  $('note-body').addEventListener('mouseup', paintColorMark);
   $('pin-btn').addEventListener('click', togglePin);
   $('move-btn').addEventListener('click', moveNote);
   $('delete-btn').addEventListener('click', deleteNote);
@@ -1566,6 +1646,7 @@ function wireEvents() {
       return;
     }
     if (event.key !== 'Escape') return;
+    if ($('color-pop').dataset.open === 'true') { closeColorPop(); return; }
     if ($('pin-modal').dataset.open === 'true') { closePin(); renderChrome(); return; }
     if ($('share-modal').dataset.open === 'true') { $('share-modal').dataset.open = 'false'; return; }
     if ($('settings-modal').dataset.open === 'true') { $('settings-modal').dataset.open = 'false'; return; }

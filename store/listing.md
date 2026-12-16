@@ -2,7 +2,7 @@
 
 Package name: `com.afrogains.folio`
 App name: Note Sync
-Version: 1.10 (version code 11)
+Version: 1.11 (version code 12)
 Category: Productivity
 Price: Free
 Ads: No
@@ -17,7 +17,7 @@ Personal and Work notes by quarter, with a link others can keep editing.
 
 Note Sync keeps two workspaces, Personal and Work, and groups every note by year and quarter.
 
-Write with headings, lists, and checklists. Attach a photo or a file, or scan a page with the camera. Pin a note and open the Pinned section to see every favorite from Personal and Work. Search both workspaces.
+Write with headings, lists, checklists, underline, and font color. Attach a photo or a file, or scan a page with the camera. Pin a note and open the Pinned section to see every favorite from Personal and Work. Search both workspaces.
 
 Share a note through WhatsApp, Telegram, email, Messages, or X. Anyone with the link can update that note, and those changes come back to the other copies.
 
@@ -68,8 +68,8 @@ The app does not contain violence, sexual content, or gambling. People can type 
 
 Both are signed with the Note Sync upload key. The key file and its password are not in git. Keep the key that was generated with this release. Future updates have to be signed with the same key. In Play Console, enroll in Play App Signing and upload the app bundle.
 
-The debug file `releases/folio-debug.apk` is version 1.10 for the phone that already has the test build. It uses the debug signature, so it can replace that test install. Do not upload the debug file to a store. The store build uses a different signature, so uninstall the test build before installing `note-sync.apk` or the Play release.
+The debug file `releases/folio-debug.apk` is version 1.11 for the phone that already has the test build. It uses the debug signature, so it can replace that test install. Do not upload the debug file to a store. The store build uses a different signature, so uninstall the test build before installing `note-sync.apk` or the Play release.
 
-A new install has no sample notes. Updating the test app also starts empty, because the previous sample notes are not loaded.
+A new install has no sample notes. Notes saved in version 1.9 or 1.10 stay. A phone that still has the older sample set opens empty.
 
 Minimum Android version: 8. Target version: API 37.

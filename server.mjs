@@ -93,6 +93,13 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log('Note Sync listening on http://127.0.0.1:' + port);
-});
+const passenger = globalThis.PhusionPassenger;
+if (passenger) {
+  passenger.configure({ autoInstall: false });
+  server.listen('passenger');
+} else {
+  const host = process.env.HOST || '127.0.0.1';
+  server.listen(port, host, () => {
+    console.log('Note Sync listening on http://' + host + ':' + port);
+  });
+}

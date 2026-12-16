@@ -311,8 +311,8 @@
       <main id="workspace">
         <div id="empty-state" class="empty-state" data-open="false">
           <div>
-            <p class="text-lg font-medium">No note selected</p>
-            <p class="text-mute text-sm mt-1">Choose a note, or start a new one in this workspace.</p>
+            <p id="empty-title" class="text-lg font-medium">A blank workspace</p>
+            <p id="empty-copy" class="text-mute text-sm mt-1">Notes you write stay on this device. Create one to begin.</p>
           </div>
         </div>
         <div id="note-gate" class="gate" data-open="false">
@@ -339,7 +339,7 @@
             <button type="button" id="delete-btn" class="tool" title="Delete note" aria-label="Delete note"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
           </div>
           <div id="editor-scroll" class="scroll">
-            <div id="share-live" data-open="false">
+            <div id="share-live" class="share-live" data-open="false">
               <p id="share-live-copy">Shared</p>
               <button type="button" id="share-use-theirs" class="quiet text-xs" hidden>Use their version</button>
             </div>
@@ -380,7 +380,6 @@
       <div class="flex flex-wrap gap-2 mb-3">
         <button type="button" id="scan-upload-btn" class="quiet text-xs">Upload image</button>
         <button type="button" id="scan-camera-btn" class="quiet text-xs">Use camera</button>
-        <button type="button" id="scan-sample-btn" class="quiet text-xs">Sample page</button>
       </div>
       <div id="webcam-wrap" class="relative hidden">
         <video id="webcam" class="w-full rounded-xl bg-stone" autoplay muted playsinline></video>
@@ -467,18 +466,13 @@
       </section>
       <section class="mt-5 space-y-2">
         <h4 class="text-sm font-medium">Share server</h4>
-        <p class="text-sm text-mute">Leave this empty in the browser. On the Android app, paste the https address of this website so a shared link can be updated by other people.</p>
+        <p class="text-sm text-mute">On this website, sharing uses this site. On the Android app, paste the https address of the Note Sync site on the HostAfrica account.</p>
         <input id="share-origin" type="url" inputmode="url" placeholder="https://example.com" autocomplete="off" aria-label="Share server address" />
       </section>
       <section class="mt-5 space-y-2">
         <h4 class="text-sm font-medium">Privacy</h4>
         <p class="text-sm text-mute">Notes stay on this device until you share one.</p>
         <button type="button" id="privacy-btn" class="quiet text-xs">Privacy</button>
-      </section>
-      <section class="mt-5">
-        <h4 class="text-sm font-medium">Demo</h4>
-        <p class="text-sm text-mute mt-1">Restores the sample notes and clears locks, pins, and the PIN. The theme stays as you set it.</p>
-        <button type="button" id="reset-demo-btn" class="quiet text-xs mt-2">Reset Demo Data</button>
       </section>
     </div>
   </div>

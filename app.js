@@ -1,6 +1,6 @@
 'use strict';
 
-const STORAGE_KEY = 'folio_notes_v2';
+const STORAGE_KEY = 'notesync_notes_v1';
 const THEME_KEY = 'folio_theme_v1';
 
 const state = {
@@ -42,10 +42,6 @@ function escapeHTML(value) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function escapeXML(value) {
-  return escapeHTML(value);
 }
 
 function todayISO() {
@@ -107,132 +103,10 @@ function refreshIcons(root) {
   }
 }
 
-function createSampleGraphicURI(kind, label, sublabel) {
-  const safeLabel = escapeXML(label);
-  const safeSub = escapeXML(sublabel);
-  const svg = kind === 'scan'
-    ? `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="460" viewBox="0 0 640 460">
-        <rect width="640" height="460" fill="#FAF9F6"/>
-        <rect x="28" y="28" width="584" height="404" fill="none" stroke="#1C1B19" stroke-width="2"/>
-        <text x="52" y="78" font-family="ui-monospace,monospace" font-size="22" font-weight="700" fill="#1C1B19">${safeLabel}</text>
-        <text x="52" y="108" font-family="ui-monospace,monospace" font-size="14" fill="#6F6A62">${safeSub}</text>
-        <line x1="52" y1="128" x2="588" y2="128" stroke="#1C1B19"/>
-        <rect x="52" y="156" width="360" height="12" fill="#1C1B19"/>
-        <rect x="52" y="184" width="480" height="8" fill="#6F6A62"/>
-        <rect x="52" y="204" width="430" height="8" fill="#6F6A62"/>
-        <rect x="52" y="248" width="220" height="12" fill="#1C1B19"/>
-        <rect x="52" y="276" width="500" height="8" fill="#6F6A62"/>
-        <rect x="52" y="296" width="390" height="8" fill="#6F6A62"/>
-        <text x="52" y="380" font-family="ui-monospace,monospace" font-size="13" fill="#1C1B19">VERIFIED SCAN</text>
-      </svg>`
-    : `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420">
-        <rect width="640" height="420" fill="#F2F0EC"/>
-        <circle cx="500" cy="110" r="48" fill="#FAF9F6"/>
-        <path d="M0 420 L210 190 L360 320 L470 230 L640 420 Z" fill="#E5E2DC"/>
-        <path d="M80 420 L280 230 L520 420 Z" fill="#6F6A62" opacity="0.55"/>
-        <text x="36" y="56" font-family="sans-serif" font-size="20" font-weight="600" fill="#1C1B19">${safeLabel}</text>
-        <text x="36" y="82" font-family="sans-serif" font-size="14" fill="#6F6A62">${safeSub}</text>
-      </svg>`;
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-}
-
 function checkList(items) {
   return '<ul class="folio-checks">' + items.map(([text, done]) =>
     '<li data-checked="' + (done ? 'true' : 'false') + '"><span class="check" contenteditable="false"></span><span class="check-text">' + escapeHTML(text) + '</span></li>'
   ).join('') + '</ul>';
-}
-
-function getDefaultSampleNotes() {
-  const releaseNotes = 'Release freeze is 15 December 2026.\nSearch latency is down 42 percent.\n';
-  return [
-    {
-      id: 'note-trip',
-      section: 'personal',
-      title: 'December trip and Abuja packing',
-      bodyHtml: '<p>Mid-December flights are confirmed. Pack light layers, the camera charger, and a printed hotel card.</p><ul><li>Passport and ID</li><li>Headphones</li><li>Power bank</li></ul>',
-      date: '2026-12-03',
-      updatedAt: '2026-12-03T16:40:00.000Z',
-      pinnedAt: null,
-      locked: false,
-      attachments: [{
-        id: 'att-itinerary',
-        type: 'scan',
-        name: 'Flight_Itinerary_Scan.png',
-        size: '86 KB',
-        dataUrl: createSampleGraphicURI('scan', 'BOARDING AND ITINERARY RECEIPT', 'REF ABV-8842 · DECEMBER 2026'),
-        ocrText: 'BOARDING AND ITINERARY RECEIPT\nREF ABV-8842\nDECEMBER 2026\nPassenger sample\nVerified scan'
-      }]
-    },
-    {
-      id: 'note-shelves',
-      section: 'personal',
-      title: 'Living room shelves and light',
-      bodyHtml: '<p>Warm oak floating shelves with alabaster linen shades. Keep the room in stone, clay, and charcoal.</p>',
-      date: '2026-10-18',
-      updatedAt: '2026-10-18T11:15:00.000Z',
-      pinnedAt: null,
-      locked: false,
-      attachments: [{
-        id: 'att-mood',
-        type: 'image',
-        name: 'Stone_palette.png',
-        size: '54 KB',
-        dataUrl: createSampleGraphicURI('image', 'Warm stone palette', 'October 2026'),
-        ocrText: ''
-      }]
-    },
-    {
-      id: 'note-reading',
-      section: 'personal',
-      title: 'Quarter reading list',
-      bodyHtml: '<p>Finished the summer stack. The rest of the list stays short on purpose.</p>' + checkList([['The Creative Act', true], ['Thinking in Systems', false]]),
-      date: '2026-08-22',
-      updatedAt: '2026-08-22T19:05:00.000Z',
-      pinnedAt: null,
-      locked: false,
-      attachments: []
-    },
-    {
-      id: 'note-roadmap',
-      section: 'work',
-      title: 'Q4 product roadmap review',
-      bodyHtml: '<p>The December release train is holding. Global search latency is down and design has signed the last flows.</p><h2>Release checklist</h2>' + checkList([['Finalize the release notes', true], ['Sign off the security audit', false], ['Draft the Q1 2027 OKRs', false]]),
-      date: '2026-12-04',
-      updatedAt: '2026-12-04T10:15:00.000Z',
-      pinnedAt: null,
-      locked: false,
-      attachments: [{
-        id: 'att-release',
-        type: 'doc',
-        name: 'Release_notes.txt',
-        size: '1 KB',
-        dataUrl: 'data:text/plain;charset=utf-8,' + encodeURIComponent(releaseNotes),
-        ocrText: ''
-      }]
-    },
-    {
-      id: 'note-onsite',
-      section: 'work',
-      title: 'Client onsite notes',
-      bodyHtml: '<p>Workshop in the client studio. They want the work notes searchable, including photographed whiteboards, without mixing them into personal writing.</p>',
-      date: '2026-11-12',
-      updatedAt: '2026-11-12T15:00:00.000Z',
-      pinnedAt: null,
-      locked: false,
-      attachments: []
-    },
-    {
-      id: 'note-hiring',
-      section: 'work',
-      title: 'Hiring panel debrief',
-      bodyHtml: '<p>Three conversations this week. Favor the candidate who writes clearly and keeps scope calm.</p>',
-      date: '2026-09-08',
-      updatedAt: '2026-09-08T17:40:00.000Z',
-      pinnedAt: null,
-      locked: false,
-      attachments: []
-    }
-  ];
 }
 
 const ALLOWED_TAGS = new Set(['P', 'BR', 'H1', 'H2', 'H3', 'STRONG', 'B', 'EM', 'I', 'UL', 'OL', 'LI', 'SPAN', 'DIV']);
@@ -377,10 +251,10 @@ function saveState() {
   }
 }
 
-function freshSeed() {
-  state.notes = getDefaultSampleNotes().map(sanitizeNote);
+function blankState() {
+  state.notes = [];
   state.activeSection = 'personal';
-  state.activeNoteId = state.notes[0].id;
+  state.activeNoteId = null;
   state.cleanDesk = false;
   state.pinHash = null;
   state.workspaceLocks = { personal: false, work: false };
@@ -392,6 +266,11 @@ function freshSeed() {
 }
 
 function loadState() {
+  try {
+    localStorage.removeItem('folio_notes_v2');
+  } catch (err) {
+    /* older sample notes are discarded */
+  }
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (!raw || !Array.isArray(raw.notes)) throw new Error('empty');
@@ -405,7 +284,7 @@ function loadState() {
       work: !!(raw.workspaceLocks && raw.workspaceLocks.work)
     };
   } catch (err) {
-    freshSeed();
+    blankState();
   }
   enforcePinLimit(state.notes);
   normalizeSelection();
@@ -725,6 +604,11 @@ function renderEditor() {
   const note = activeNote();
   if (!note || noteConcealed(note)) {
     concealEditorFields();
+    const emptyWorkspace = !state.searchQuery && !notesIn(state.activeSection).length;
+    $('empty-title').textContent = emptyWorkspace ? 'A blank workspace' : 'No note selected';
+    $('empty-copy').textContent = emptyWorkspace
+      ? 'Notes you write stay on this device. Create one to begin.'
+      : 'Choose a note, or start a new one in this workspace.';
     $('empty-state').dataset.open = 'true';
     $('note-gate').dataset.open = 'false';
     $('editor-wrap').dataset.open = 'false';
@@ -1146,7 +1030,7 @@ async function addFiles(fileList, forcedType) {
   commitEditor({ quiet: true });
   for (const file of fileList) {
     if (file.size > 1500000) {
-      toast(file.name + ' is too large to store in this demo.');
+      toast(file.name + ' is too large to store on this device.');
       continue;
     }
     const dataUrl = await readFile(file);
@@ -1537,13 +1421,6 @@ function wireEvents() {
   });
   $('scan-camera-btn').addEventListener('click', startCamera);
   $('capture-btn').addEventListener('click', captureFrame);
-  $('scan-sample-btn').addEventListener('click', () => {
-    stopCamera();
-    loadScanSource(
-      createSampleGraphicURI('scan', 'SAMPLE INVOICE', 'REF FOLIO-204 · PAID'),
-      { text: 'SAMPLE INVOICE\nREF FOLIO-204\nPAID\nVerified scan' }
-    );
-  });
   $('scan-preview').addEventListener('click', (event) => {
     const button = event.target.closest('[data-filter]');
     if (!button) return;
@@ -1645,22 +1522,6 @@ function wireEvents() {
   });
   $('lock-personal').addEventListener('change', (event) => toggleWorkspaceLock('personal', event.target.checked));
   $('lock-work').addEventListener('change', (event) => toggleWorkspaceLock('work', event.target.checked));
-  $('reset-demo-btn').addEventListener('click', () => {
-    $('settings-modal').dataset.open = 'false';
-    confirmDialog({
-      title: 'Reset demo data?',
-      message: 'Sample notes replace everything stored in this browser, including locks and the PIN. The theme stays as you set it.',
-      action: 'Restore',
-      onOk: () => {
-        freshSeed();
-        $('search-input').value = '';
-        saveState();
-        renderAll({ reveal: true });
-        showSidebar();
-        toast('Demo notes restored');
-      }
-    });
-  });
   document.addEventListener('keydown', (event) => {
     const command = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k';
     if (command) {

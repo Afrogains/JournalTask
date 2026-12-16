@@ -2,7 +2,7 @@
 
 Package name: `com.afrogains.folio`
 App name: Note Sync
-Version: 1.8 (version code 9)
+Version: 1.9 (version code 10)
 Category: Productivity
 Price: Free
 Ads: No
@@ -34,7 +34,7 @@ Notes you have not shared stay on the device.
 
 ## Privacy policy
 
-The page is `privacy.html` in this project. After the Note Sync website is published, the Play Console privacy policy address is that website’s address followed by `/privacy.html`.
+The page is `privacy.html` in this project. Host it on the same HostAfrica account as the other Afrogains apps (account IP `102.68.98.148`, database `afroclov_NoteSync`). The Play Console privacy policy address is that site’s address followed by `/privacy.html`. Setup is in `infra/hostafrica/README.md`.
 
 ## Data safety
 
@@ -68,6 +68,8 @@ The app does not contain violence, sexual content, or gambling. People can type 
 
 Both are signed with the Note Sync upload key. The key file and its password are not in git. Keep the key that was generated with this release. Future updates have to be signed with the same key. In Play Console, enroll in Play App Signing and upload the app bundle.
 
-The debug file `releases/folio-debug.apk` is version 1.8 for the phone that already has the test build. It uses the debug signature, so it can replace that test install. Do not upload the debug file to a store. The store build uses a different signature, so uninstall the test build before installing `note-sync.apk` or the Play release.
+The debug file `releases/folio-debug.apk` is version 1.9 for the phone that already has the test build. It uses the debug signature, so it can replace that test install. Do not upload the debug file to a store. The store build uses a different signature, so uninstall the test build before installing `note-sync.apk` or the Play release.
+
+A new install has no sample notes. Updating the test app also starts empty, because the previous sample notes are not loaded.
 
 Minimum Android version: 8. Target version: API 37.

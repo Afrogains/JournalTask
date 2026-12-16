@@ -694,6 +694,8 @@ function renderEditor() {
   $('save-status').textContent = 'Saved ' + formatWhen(note.updatedAt);
   $('note-body').innerHTML = note.bodyHtml;
   $('note-body').classList.toggle('is-empty', !plainText(note.bodyHtml));
+  if (note.id !== editHistoryNoteId) resetEditHistory();
+  else paintUndo();
   $('move-btn').textContent = note.section === 'personal' ? 'Move to Work' : 'Move to Personal';
   $('pin-btn').textContent = note.pinnedAt ? 'Pinned' : 'Pin';
   $('pin-btn').setAttribute('aria-pressed', note.pinnedAt ? 'true' : 'false');
@@ -1059,9 +1061,90 @@ function toggleWorkspaceLock(section, want) {
   });
 }
 
+let editHistory = [];
+let editHistoryNoteId = '';
+let editHistoryKind = '';
+let editHistoryAt = 0;
+let editHistoryLock = false;
+let editKind = 'type';
+
+function editSnapshot() {
+  return { title: $('note-title').value, html: $('note-body').innerHTML };
+}
+
+function sameEdit(a, b) {
+  return !!a && !!b && a.title === b.title && a.html === b.html;
+}
+
+function paintUndo() {
+  const button = $('undo-btn');
+  if (!button) return;
+  button.disabled = editHistory.length < 2;
+}
+
+function resetEditHistory() {
+  const note = activeNote();
+  editHistoryNoteId = note ? note.id : '';
+  editHistory = editorOpen() && note ? [editSnapshot()] : [];
+  editHistoryKind = '';
+  editHistoryAt = 0;
+  paintUndo();
+}
+
+function rememberEdit() {
+  if (editHistoryLock || !editorOpen()) return;
+  const note = activeNote();
+  if (!note) return;
+  if (note.id !== editHistoryNoteId) resetEditHistory();
+  const snap = editSnapshot();
+  const now = Date.now();
+  const burst = editKind === 'type' && editHistoryKind === 'type' && now - editHistoryAt < 700 && editHistory.length > 1;
+  if (burst) editHistory[editHistory.length - 1] = snap;
+  else if (!sameEdit(editHistory[editHistory.length - 1], snap)) {
+    editHistory.push(snap);
+    if (editHistory.length > 100) editHistory.shift();
+    editHistoryKind = editKind;
+  }
+  editHistoryAt = now;
+  paintUndo();
+}
+
+function placeCaretAtEnd(el) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function undoEdit() {
+  if (editHistory.length < 2) return;
+  const live = editSnapshot();
+  editHistory.pop();
+  const prev = editHistory[editHistory.length - 1];
+  editHistoryLock = true;
+  $('note-title').value = prev.title;
+  $('note-body').innerHTML = prev.html;
+  editHistoryLock = false;
+  if (live.title !== prev.title && live.html === prev.html) $('note-title').focus();
+  else {
+    $('note-body').focus();
+    placeCaretAtEnd($('note-body'));
+  }
+  if (!applyingRemote) shareDirty = true;
+  $('note-body').classList.toggle('is-empty', !plainText($('note-body').innerHTML));
+  autosizeTitle();
+  scheduleSave();
+  paintUndo();
+  paintColorMark();
+}
+
 function applyCommand(cmd) {
   const body = $('note-body');
   body.focus();
+  editKind = 'format';
+  editHistoryLock = true;
   if (cmd === 'bold') document.execCommand('bold');
   if (cmd === 'italic') document.execCommand('italic');
   if (cmd === 'underline') {
@@ -1076,6 +1159,9 @@ function applyCommand(cmd) {
   if (cmd === 'check') {
     document.execCommand('insertHTML', false, checkList([['List item', false]]));
   }
+  editHistoryLock = false;
+  rememberEdit();
+  editKind = 'type';
   body.classList.toggle('is-empty', !plainText(body.innerHTML));
   scheduleSave();
 }
@@ -1095,10 +1181,15 @@ function paintColorMark() {
 function applyFontColor(color, keepOpen) {
   const body = $('note-body');
   body.focus();
+  editKind = 'format';
+  editHistoryLock = true;
   document.execCommand('styleWithCSS', false, true);
   const safe = safeColor(color);
   document.execCommand('foreColor', false, safe || 'inherit');
+  editHistoryLock = false;
   $('color-mark').style.background = safe || 'var(--ink)';
+  rememberEdit();
+  editKind = 'type';
   if (!keepOpen) closeColorPop();
   body.classList.toggle('is-empty', !plainText(body.innerHTML));
   scheduleSave();
@@ -1423,11 +1514,13 @@ function wireEvents() {
   });
   $('note-title').addEventListener('input', () => {
     if (!applyingRemote) shareDirty = true;
+    rememberEdit();
     autosizeTitle();
     scheduleSave();
   });
   $('note-body').addEventListener('input', () => {
     if (!applyingRemote) shareDirty = true;
+    rememberEdit();
     $('note-body').classList.toggle('is-empty', !plainText($('note-body').innerHTML));
     scheduleSave();
   });
@@ -1438,21 +1531,30 @@ function wireEvents() {
     const item = box.closest('li');
     if (!item) return;
     item.setAttribute('data-checked', item.getAttribute('data-checked') === 'true' ? 'false' : 'true');
+    editKind = 'format';
+    rememberEdit();
+    editKind = 'type';
     scheduleSave();
   });
   $('note-body').addEventListener('paste', (event) => {
     event.preventDefault();
     const text = (event.clipboardData && event.clipboardData.getData('text/plain')) || '';
+    editKind = 'format';
+    editHistoryLock = true;
     document.execCommand('insertText', false, text);
+    editHistoryLock = false;
+    rememberEdit();
+    editKind = 'type';
     scheduleSave();
   });
   $('note-date').addEventListener('change', () => commitEditor());
   document.querySelector('#editor-wrap').addEventListener('mousedown', (event) => {
-    if (event.target.closest('[data-cmd], #color-btn, [data-color]')) event.preventDefault();
+    if (event.target.closest('[data-cmd], #color-btn, [data-color], #undo-btn')) event.preventDefault();
   });
   document.querySelectorAll('[data-cmd]').forEach((button) => {
     button.addEventListener('click', () => applyCommand(button.dataset.cmd));
   });
+  $('undo-btn').addEventListener('click', undoEdit);
   $('color-btn').addEventListener('click', () => {
     const open = $('color-pop').dataset.open !== 'true';
     $('color-pop').dataset.open = open ? 'true' : 'false';
@@ -1761,6 +1863,7 @@ function applyRemote(note, remote) {
     $('note-date').value = note.date;
     $('note-body').innerHTML = note.bodyHtml;
     $('note-body').classList.toggle('is-empty', !plainText(note.bodyHtml));
+    resetEditHistory();
     $('quarter-label').textContent = quarterInfo(note.date).label;
   }
   applyingRemote = false;

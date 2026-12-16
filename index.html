@@ -93,6 +93,7 @@
       display: inline-flex; align-items: center; justify-content: center; color: var(--ink); flex: none;
     }
     .icon-btn:hover, .tool:hover, .icon-btn[aria-pressed="true"], .tool[aria-pressed="true"] { background: var(--stone); }
+    .tool:disabled { color: var(--mute); opacity: 0.4; }
     #search-wrap { flex: 1; min-width: 0; position: relative; }
     #search-input {
       width: 100%; height: 2.35rem; border-radius: 0.8rem; border: 1px solid transparent;
@@ -363,6 +364,7 @@
         <div id="editor-wrap" data-open="false">
           <div class="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-clay">
             <button type="button" id="back-btn" class="tool" aria-label="Back to notes"><i data-lucide="chevron-left" class="w-5 h-5"></i></button>
+            <button type="button" id="undo-btn" class="tool" title="Undo" aria-label="Undo" disabled><i data-lucide="undo-2" class="w-4 h-4"></i></button>
             <button type="button" class="tool" data-cmd="bold" title="Bold" aria-label="Bold"><i data-lucide="bold" class="w-4 h-4"></i></button>
             <button type="button" class="tool" data-cmd="italic" title="Italic" aria-label="Italic"><i data-lucide="italic" class="w-4 h-4"></i></button>
             <button type="button" class="tool" data-cmd="underline" title="Underline" aria-label="Underline"><i data-lucide="underline" class="w-4 h-4"></i></button>
